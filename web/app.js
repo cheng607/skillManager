@@ -16,7 +16,7 @@ const UNGROUPED='未分组';
 const PALETTE=['#007AFF','#AF52DE','#30B0C7','#34C759','#FF9500','#FF2D55','#5856D6','#A2845E'];
 
 const state={page:'library',view:'grid',sort:'recent',sel:null,tab:'over',q:'',grp:null,flag:null,impMode:'copy',
-  modal:null,plan:null,scan:null,busy:false,repo:null,drawer:false,cp:null,upstream:null,progress:null,selected:new Set(),selectMode:false,adapterDir:'',discover:null,catalog:[],hidden:[],deck:null};
+  modal:null,plan:null,scan:null,busy:false,repo:null,drawer:false,cp:null,upstream:null,progress:null,selected:new Set(),selectMode:false,adapterDir:'',discover:null,catalog:[],hidden:[],deck:null,grpOpen:true};
 let DATA=[],GROUPS=[],TOOLS=[],CPS=[],REPORT={verify:{entries:[],ok:0,bad:0}};
 
 async function api(argv){
@@ -164,25 +164,28 @@ function filtered(){
 /* ---------------- 渲染 ---------------- */
 function renderSide(){
   if(state.repoMissing)return renderSideEmpty();
-  const on=DATA.filter(s=>s.enabled).length,off=DATA.length-on;
   const ungrouped=DATA.filter(s=>!s.grp).length;
   const repo=state.repo||{};
-  const nv=(page,label,count,flag,ico)=>`
-    <button class="navitem ${state.page===page&&state.flag===flag?'on':''}" data-page="${page}" data-flag="${flag||''}">
-      ${ico||''}<span>${label}</span><span class="c">${count}</span></button>`;
+  // 分区标题「仓库」留在侧栏；三个分类（全部/启用/停用）搬去主区工具行，
+  // 所以标题下面直接接「分组」这个子级，不再有那三行导航。
+  const gOpen=state.grpOpen!==false;
+  // 「仓库」这一行既是分区标题，也是「全部 skill」的入口：分组或启用状态筛选
+  // 生效时它会失去高亮，点一下即回到完整列表（和主区「← 返回全部」等效）。
+  const allOn=state.page==='library'&&!state.grp&&!state.flag;
   $('#side').innerHTML=`
     <div class="repocard">
       <div class="n"><i></i>我的 skill 仓库</div>
       <div class="p" title="${esc(repo.path||'')}">${esc(repo.path||'未初始化')}</div>
       <div class="s"><em>${DATA.length} 个</em><span>${((repo.bytes||0)/1024).toFixed(0)} KB</span><span>${repo.git?'git 已跟踪':'本地目录'}</span></div>
     </div>
-    <div class="h5">仓库</div>
-    <div class="nav">
-      ${nv('library','全部 skill',DATA.length,'',`<svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2.2" y="2.2" width="5" height="5" rx="1"/><rect x="8.8" y="2.2" width="5" height="5" rx="1"/><rect x="2.2" y="8.8" width="5" height="5" rx="1"/><rect x="8.8" y="8.8" width="5" height="5" rx="1"/></svg>`)}
-      ${nv('library','启用中',on,'on',`<svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8" r="5.8"/><path d="M5.6 8.2l1.8 1.8 3.2-3.6"/></svg>`)}
-      ${nv('library','已停用',off,'off',`<svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8" r="5.8"/><path d="M5.8 5.8l4.4 4.4M10.2 5.8l-4.4 4.4"/></svg>`)}
+    <button class="h5 sect${allOn?' on':''}" data-act="allskills" title="显示仓库里全部 skill">
+      <span>仓库</span><span class="c">${DATA.length}</span>
+    </button>
+    <div class="h5 grphead sub${gOpen?'':' folded'}" data-act="togglegrp" title="${gOpen?'收起分组':'展开分组'}">
+      <span class="hl"><svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4.4 6.3l3.6 3.6 3.6-3.6"/></svg>分组</span>
+      <span class="hr">${!gOpen&&state.grp?`<em title="${esc(state.grp)}">${esc(state.grp)}</em>`:''}<button data-act="newgroup" title="新建分组">+</button></span>
     </div>
-    <div class="h5"><span>分组</span><button data-act="newgroup" title="新建分组">+</button></div>
+    <div class="foldbody${gOpen?'':' closed'}"><div class="foldin">
     <div class="nav">
       ${GROUPS.map(g=>`<button class="navitem gnav ${state.grp===g.name?'on':''}" data-grp="${esc(g.name)}" title="拖 skill 到这里归类">
         <span class="dot" style="background:${safeColor(g.color)}"></span><span>${esc(g.name)}</span>
@@ -194,6 +197,7 @@ function renderSide(){
       </button>`:''}
     </div>
     <div class="ghint">把卡片拖进分组即可归类</div>
+    </div></div>
     <div class="h5">接入的工具<span><button data-page="tools">管理</button></span></div>
     <div class="nav">
       ${TOOLS.map(t=>`<button class="navitem" data-page="tools">
@@ -283,7 +287,12 @@ function viewOnboarding(){
 }
 
 function viewLibrary(){
-  const list=filtered(),offN=DATA.filter(s=>!s.enabled).length;
+  const list=filtered(),offN=DATA.filter(s=>!s.enabled).length,onN=DATA.length-offN;
+  // 仓库筛选（全部 / 启用 / 停用）贴着结果数放，和右边的排序、视图切换同一条工具行。
+  // 进到某个分组时三个都不选中——那时列表是按分组过滤的，标哪一个都在说谎。
+  const fOn=f=>(!state.grp&&(state.flag||'')===f)?'on':'';
+  const fseg=(label,count,f)=>`<button class="${fOn(f)}" data-page="library" data-flag="${f}"
+      title="${f?`只看${label}`:'看全部 skill'}"><span>${label}</span><b>${count}</b></button>`;
   const title=state.grp?state.grp:state.flag==='on'?'启用中':state.flag==='off'?'已停用':'仓库';
   const sub=state.grp?`<button class="btn ghost sm" data-clear="1">← 返回全部</button>`
     :state.flag?`<button class="btn ghost sm" data-clear="1">← 返回全部</button>`
@@ -298,6 +307,7 @@ function viewLibrary(){
     <span><b>${offN} 个</b>已停用，所有工具都读不到</span><span class="r"><button class="btn sm" data-flag="off" data-page="library">查看停用项</button></span></div>`:''}
   <div class="tbar"><span class="cnt"><b>${list.length}</b> 个结果</span>
     <span style="font-size:11.5px;color:var(--ink-3)">${state.q?`· 匹配 “${esc(state.q)}”`:''}</span>
+    <div class="seg flagseg">${fseg('全部',DATA.length,'')}${fseg('启用',onN,'on')}${fseg('停用',offN,'off')}</div>
     <div class="right"><select class="sel" id="sortSel">
       <option value="recent" ${state.sort==='recent'?'selected':''}>按最近加入</option>
       <option value="name" ${state.sort==='name'?'selected':''}>按名称</option></select>
@@ -306,7 +316,9 @@ function viewLibrary(){
         <button class="${state.view==='list'?'on':''}" data-view="list">列表</button>
         <button class="${state.view==='group'?'on':''}" data-view="group">按分组</button>
       </div></div></div>
-  ${list.length===0?`<div class="empty">没有匹配的 skill。换个关键词，或 <button class="btn sm" data-act="newskill">新建一个</button></div>`
+  ${list.length===0?`<div class="empty">${state.flag==='off'?'都启用着，没有停用的 skill。'
+      :state.flag==='on'?'还没有启用的 skill。'
+      :`没有匹配的 skill。换个关键词，或 <button class="btn sm" data-act="newskill">新建一个</button>`}</div>`
     :state.view==='grid'?`<div class="grid">${list.map(cardHTML).join('')}</div>`
     :state.view==='group'?(state.grp?groupContent(list):groupDecks(list))
     :`<div class="rows"><div class="rowhead"><span></span><span>名称</span><span>说明</span><span>分组 · 标签</span><span>状态</span><span>加入</span></div>${list.map(rowHTML).join('')}</div>`}
@@ -871,6 +883,14 @@ document.addEventListener('click',async e=>{
       await plan(argv,'从 Git 克隆','skill');break;
     }
     case 'confirmplan':await confirmPlan();break;
+    case 'allskills':
+      // 侧栏「仓库」= 全部 skill。清掉分组与启用状态筛选，否则列表仍被过滤，
+      // 看起来像点了没反应。
+      state.page='library';state.grp=null;state.flag=null;state.deck=null;render();break;
+    case 'togglegrp':
+      state.grpOpen=!state.grpOpen;
+      try{localStorage.setItem('skillm-grp-open',state.grpOpen?'1':'0');}catch(e){}
+      render();break;
     case 'newgroup':state.modal={mode:'new',color:PALETTE[0],draft:'',err:''};render();break;
     case 'dogroupsave':{
       const name=($('#gname')?.value||'').trim();
@@ -1025,6 +1045,8 @@ if(_qs.get('page'))state.page=_qs.get('page');
 if(_qs.get('grp'))state.grp=_qs.get('grp');
 if(_qs.get('view'))state.view=_qs.get('view');
 if(_qs.get('deck'))state.deck=_qs.get('deck');
+// 分组区的展开状态跟主题一样记在本地，重开窗口保持上次的选择
+try{if(localStorage.getItem('skillm-grp-open')==='0')state.grpOpen=false;}catch(e){}
 
 /* 主题按钮只有一个：图标和 title 跟着当前主题走（浅色显示月亮，深色显示太阳）。 */
 function syncThemeUI(){

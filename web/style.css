@@ -85,6 +85,33 @@ input,select{font:inherit;color:inherit}
   display:flex;justify-content:space-between;align-items:center;position:relative}
 .h5 button{font-size:12px;color:var(--ink-3);font-weight:400;line-height:1;padding:2px 3px;border-radius:5px;transition:.14s var(--ease)}
 .h5 button:hover{color:var(--accent);background:rgba(0,113,227,.08)}
+
+/* 「仓库」既是分区标题也是回到全部 skill 的入口：样式仍按 h5 收敛，
+   只在悬停时透出可点击（底色 + 计数变亮），选中态由计数点出重点。 */
+.h5.sect{width:100%;text-align:left;padding:3px 10px;margin:14px 0 4px;border-radius:7px;
+  color:var(--ink-2);cursor:pointer;transition:.14s var(--ease)}
+.h5.sect:hover{background:rgba(120,120,128,.12)}
+.h5.sect .c{font-size:11px;font-weight:400;color:var(--ink-3);font-variant-numeric:tabular-nums}
+.h5.sect:hover .c{color:var(--ink-2)}
+.h5.sect.on .c{color:var(--accent);opacity:.85}
+
+/* ── 分组标题可折叠 ────────────────────────────────────────────────
+   标题变成开关，右侧小箭头指示当前状态；收起时把当前所在分组名
+   补在标题右边，免得「选着分组却看不见分组列表」时失去方位。
+   高度用 grid-template-rows 0fr/1fr 过渡，比 max-height 猜数值稳。 */
+.grphead{cursor:pointer;user-select:none}
+/* 「分组」挂在「仓库」下面，是它的子级：把上间距收紧，别和分区标题齐平 */
+.grphead.sub{margin-top:6px}
+.grphead:hover{color:var(--ink-2)}
+.grphead .hl{display:flex;align-items:center;gap:4px;margin-left:-3px}
+.grphead .chev{width:12px;height:12px;flex:none;transition:transform .22s var(--ease)}
+.grphead.folded .chev{transform:rotate(-90deg)}
+.grphead .hr{display:flex;align-items:center;gap:6px;min-width:0}
+.grphead .hr em{font-style:normal;font-size:10.5px;font-weight:400;color:var(--ink-3);
+  max-width:90px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.foldbody{display:grid;grid-template-rows:1fr;transition:grid-template-rows .26s var(--ease)}
+.foldbody.closed{grid-template-rows:0fr}
+.foldbody>.foldin{overflow:hidden;min-height:0}
 .nav{display:flex;flex-direction:column;gap:1px}
 .navitem{height:30px;border-radius:8px;display:flex;align-items:center;gap:8px;padding:0 10px;font-size:12.5px;color:var(--ink);transition:.14s var(--ease);width:100%;text-align:left}
 .navitem:hover{background:rgba(120,120,128,.12)}
@@ -279,6 +306,12 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:none;box-s
 .seg button:hover{color:var(--ink)}
 .seg button.on{background:var(--panel);color:var(--ink);font-weight:590;
   box-shadow:0 0 0 .5px rgba(0,0,0,.05),0 1px 3px rgba(0,0,0,.12)}
+/* 仓库筛选（全部 / 启用 / 停用）复用同一套 .seg 外观，只是后面跟一个计数，
+   字号收半号，免得四个控件（筛选 + 排序 + 视图）在工具行里挤成一片。 */
+.flagseg{margin-left:2px}
+.flagseg button{padding:0 9px;font-size:11.5px}
+.flagseg button b{font-size:10.5px;font-weight:500;color:var(--ink-3);font-variant-numeric:tabular-nums}
+.flagseg button.on b{color:var(--ink-2)}
 .sel{height:29px;border-radius:8px;border:1px solid rgba(0,0,0,.10);background:var(--panel);padding:0 8px;font-size:11.5px;color:var(--ink-2);outline:none;cursor:pointer;transition:.15s var(--ease)}
 .sel:hover{border-color:rgba(0,0,0,.18)}
 

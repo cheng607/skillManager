@@ -2,6 +2,8 @@
 // usage: node shot.mjs <width> <height> <outfile> [evalScript]
 const [width, height, out, evalScript, extra] = process.argv.slice(2);
 const base = "http://127.0.0.1:9333";
+// 预览服务端口默认 17399，与 `SKILLM_UI_ADDR` 对齐；换端口时用 SKILLM_PORT 覆盖
+const uiPort = process.env.SKILLM_PORT || "17399";
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const list = await (await fetch(base + "/json/list")).json();
@@ -29,7 +31,7 @@ await send("Page.enable");
 await send("Emulation.setDeviceMetricsOverride", {
   width: +width, height: +height, deviceScaleFactor: 1, mobile: false,
 });
-await send("Page.navigate", { url: "http://127.0.0.1:17399/?v=" + Date.now() + (extra ? "&" + extra : "") });
+await send("Page.navigate", { url: `http://127.0.0.1:${uiPort}/?v=` + Date.now() + (extra ? "&" + extra : "") });
 await sleep(2200);
 if (evalScript) {
   const r = await send("Runtime.evaluate", { expression: evalScript, awaitPromise: true, returnByValue: true });
