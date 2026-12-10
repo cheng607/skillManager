@@ -148,7 +148,7 @@ Windows 的 GRPICON 只对 **256×256** 这一档可靠支持 PNG 压缩帧；
 但 Shell 用 `ExtractIconEx` / `LoadImage` 取小图标时会失败，Windows 直接退回
 **系统默认的「窗口」占位图标**（白框 + 蓝色内容区）——看上去就像"logo 根本没换"。
 
-现行做法：`tools/mkico`（Go，无第三方依赖）在 `size < 256` 时自己拼 DIB，
+现行做法：`tools/icon/mkico`（Go，无第三方依赖）在 `size < 256` 时自己拼 DIB，
 256 继续内嵌 PNG。`build/make-icons.sh` 调用它。
 
 ### 验证方法
@@ -158,14 +158,14 @@ Windows 的 GRPICON 只对 **256×256** 这一档可靠支持 PNG 压缩帧；
 python - <<'PY'
 import struct
 d=open('bin/skillm-desktop.exe','rb').read()   # 或 build/appicon.ico
-# 见 tools/icoprobe 的输出更省事
+# 见 tools/icon/icoprobe 的输出更省事
 PY
 
 # 2) 真机：让 Windows 自己画一遍 16/32，导出 PNG 肉眼看
-go run ./tools/icoprobe bin/skillm-desktop.exe docs/brand/dist
+go run ./tools/icon/icoprobe bin/skillm-desktop.exe docs/brand/dist
 ```
 
-`tools/icoprobe` 会打印 `ExtractIconEx` 报告的图标数，并把系统渲染结果写成
+`tools/icon/icoprobe` 会打印 `ExtractIconEx` 报告的图标数，并把系统渲染结果写成
 `win-small.png`（16px）/`win-large.png`（32px），洋红为透明区底色。
 现行结果见 `icon-win-16.png` / `icon-win-32.png`。
 
@@ -193,7 +193,7 @@ go-winres 却把图标组编成 **ID 1**（`rs.SetIcon(winres.ID(1), icon)`，�
 ### 验证窗口图标（唯一可信的办法）
 
 ```bash
-go build -o /tmp/winicon.exe ./tools/winicon
+go build -o /tmp/winicon.exe ./tools/icon/winicon
 /tmp/winicon.exe list <pid>              # 看窗口类名、WM_GETICON 是否有值
 /tmp/winicon.exe <pid> docs/brand/dist   # 导出系统实际绘制的 16/32 图标
 ```

@@ -11,11 +11,11 @@
 .wails/
 *.log
 
-# 工作区会话数据：品牌试验目录与 Chrome CDP 截图缓存占了绝大部分体积，
-# 只有 memory/ 里的工作记录值得跟着仓库走。
+# 工作区会话数据：只保留 memory/ 里的工作记录，其余（截图缓存、临时目录）都是本地产物。
+# 需要长期留存的验证脚本已经移到 tools/ 下随仓库走。
 /.workbuddy/*
 !/.workbuddy/memory/
 
-# 临时目录
+# 临时目录与工具本地产物
 /tmp/
-/tools/icoprobe/*.exe
+/tools/**/*.exe

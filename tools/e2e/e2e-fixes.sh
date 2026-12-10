@@ -2,7 +2,8 @@
 # Isolated end-to-end check for the five fixes. Never touches the real repo:
 # everything lives under a temp dir with LOCALAPPDATA redirected there.
 set -uo pipefail
-BIN=/d/project/skillManager/bin/skillm.exe
+REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+BIN=$REPO_ROOT/bin/skillm.exe
 T=$(mktemp -d)
 export LOCALAPPDATA="$T/la"
 mkdir -p "$T/la"

@@ -46,7 +46,7 @@ echo "已渲染 build/appicon.png / web/favicon.png"
 for s in 16 32 48; do render "$s" "$tmp/$s.png" web/logo-small.svg; done
 for s in 64 128 256; do render "$s" "$tmp/$s.png" web/logo.svg; done
 # 注意：≤128 必须写成 DIB 帧，Windows Shell 对非 256 的 PNG 帧会加载失败并显示默认占位图标
-go run ./tools/mkico "$ROOT/build/appicon.ico" \
+go run ./tools/icon/mkico "$ROOT/build/appicon.ico" \
   16:"$tmp/16.png" 32:"$tmp/32.png" 48:"$tmp/48.png" 64:"$tmp/64.png" \
   128:"$tmp/128.png" 256:"$tmp/256.png"
 

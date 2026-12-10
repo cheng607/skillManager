@@ -33,6 +33,59 @@ go test ./...              # 单元测试（指纹 / plan / 补偿 / 冲突判�
 # 或在自己的桌面上双击 bin\skillm-desktop.exe
 ```
 
+## 首次使用（新机器）
+
+`bin/` 不入库，克隆下来是空的，先构建（**只需 Go 1.26+，整棵依赖树没有 cgo，不需要 mingw/gcc**）：
+
+```bash
+./build.sh                 # 三个二进制都产出在 bin/
+```
+
+然后初始化仓库。这一步也可以不做——直接打开界面，首页会给出「先建一个仓库」的引导，点「选择目录并初始化」填个路径就行；命令行等价操作是：
+
+```bash
+./bin/skillm.exe repo init --path D:/skills   # 目录不存在会自动创建；不给 --path 会拒绝，避免误初始化当前目录
+```
+
+顺序建议：**建仓库 → 接入工具 → 放入 skill**。
+
+- 配置落在 `%LOCALAPPDATA%/skillm/config.json`，**不跟着仓库走**，换机器等于从零开始。
+- 工具从 `internal/adapter/data/*.json` 里找它的 skill 目录。`workbuddy.json` 的几个候选路径不匹配时，工具会显示「未找到目录」，这时把自己的目录写进 `%LOCALAPPDATA%/skillm/adapters/<id>.json`（`tool discover` 能扫出机器上大多数位置）。
+- 三个 exe 不能单独拷走：桌面壳要 `web/`（已内嵌，但不含 core），Web 壳要旁边的 `skillm.exe` 和 `../web`。整个仓库目录一起拷。
+- 桌面壳需要 WebView2 Runtime（Win11 自带）；Web 壳只要浏览器，默认 `127.0.0.1:17321`，被占用时用 `SKILLM_UI_ADDR` 换端口。
+
+## 目录结构
+
+```text
+skillManager/
+├── main.go  icon_*.go  startup_*.go  exec_test.go   桌面壳入口（Wails 要求 main 包在根）
+├── rsrc_windows_amd64.syso                          图标 + 版本资源，由 build/make-icons.sh 生成
+├── wails.json                                       Wails 工程配置
+├── build.sh                                         一次构建三个二进制
+├── bin/                                             [产物] 三个 exe，不入库
+├── build/                                           打包资产：appicon.*、make-icons.sh
+├── cmd/
+│   ├── skillm/                                      core CLI
+│   └── skillmui/                                    本地 Web 壳
+├── internal/
+│   ├── engine/                                      业务引擎：plan/apply、批量、回滚、doctor、检查点
+│   ├── store/                                       仓库读写、锁、账本
+│   ├── adapter/                                     工具适配层，data/workbuddy.json 声明式配置
+│   ├── model/ frontmatter/ hash/ util/ wop/         数据模型、YAML 解析、指纹、路径与进程工具
+├── web/                                             前端（无构建步骤，原生 JS + CSS）
+│   └── app.js  style.css  index.html  logo*.svg  favicon.png
+├── tools/
+│   ├── icon/                                        图标工具：mkico 拼 ico、icoprobe 验 exe 资源、winicon 读窗口图标
+│   ├── e2e/                                         端到端校验脚本（隔离 LOCALAPPDATA，不动真实仓库）
+│   └── mock/                                        离线渲染用假服务（canned JSON）+ CDP 截图脚本
+└── docs/                                            文档，见 docs/README.md
+    ├── 需求分析报告.md  技术方案.md  交互设计.md
+    ├── brand/                                       品牌标推导链与交付件（gen.py 为唯一几何源）
+    └── prototype/                                   交互原型 + 逐轮验证截图
+```
+
+`internal/` 里的包只允许向下依赖（`engine` → `store`/`adapter`/`model`），`cmd/` 与桌面壳都只是它的薄壳，不含业务判断。
+
 ## 命令速查
 
 所有命令支持 `--json`（默认即 JSON）与 `--help`；写盘命令是 `plan → apply` 两段，`plan` 只读、不落盘，`apply` 必须带 `--plan <id>`。脚本里想一步到位就加 `--yes`（生成计划后立即执行），只想看会发生什么就加 `--dry-run`（跑同样的预检、列出 WriteOp，不写盘也不落计划）。

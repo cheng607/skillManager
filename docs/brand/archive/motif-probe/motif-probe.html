@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><style>
+body{margin:0;background:#F3F0E8;padding:26px;font:11px "Segoe UI",sans-serif;color:#5A5E66;display:flex;gap:22px;flex-wrap:wrap}
+.b{text-align:center;width:186px;background:#fff;padding:10px 10px 12px}
+.s{display:flex;gap:10px;align-items:flex-end;justify-content:center;margin-top:8px}
+.t{margin-top:8px;font-size:10.5px;line-height:1.5;text-align:left;color:#6B7078}
+.t b{display:block;color:#1D1D1F;font-size:11px;margin-bottom:3px}
+</style></head><body>
+<script>
+const PRI='#0071E3', INK='#1D1D1F';
+const svg=(inner,w)=>`<svg width="${w}" height="${w}" viewBox="0 0 100 100" shape-rendering="geometricPrecision">${inner}</svg>`;
+
+/* C1 槽榫：切角块开一道槽，槽口上方悬一枚同宽小方块 */
+const c1=(main,chip)=>`<polygon fill="${main}" points="24,30 40,30 40,58 60,58 60,30 76,30 84,38 84,78 76,86 24,86 16,78 16,38"/>
+<rect x="40" y="6" width="20" height="20" rx="5" fill="${chip}"/>`;
+/* C2 对角双体：大块在左下，小块在右上 */
+const c2=(main,chip)=>`<rect x="14" y="34" width="56" height="56" rx="15" fill="${main}"/>
+<rect x="78" y="12" width="18" height="18" rx="5" fill="${chip}"/>`;
+/* C3 基线双体：一条横轴托住一大一小 */
+const c3=(main,chip)=>`<line x1="10" y1="82" x2="90" y2="82" stroke="${INK}" stroke-width="5"/>
+<rect x="16" y="28" width="36" height="54" rx="9" fill="${main}"/>
+<rect x="62" y="56" width="24" height="26" rx="7" fill="${chip}"/>`;
+/* C4 一份＋两份：左一块，右两块（上蓝下墨） */
+const c4=(main,chip)=>`<rect x="10" y="26" width="34" height="56" rx="9" fill="${main}"/>
+<rect x="56" y="24" width="30" height="22" rx="7" fill="${chip}"/>
+<rect x="56" y="56" width="30" height="22" rx="7" fill="${main}"/>`;
+
+const OPTS=[
+ ['C1 槽榫', c1(INK,PRI), '切角块开一道贯通槽，槽口正上方悬一枚同宽小方块。缝隙＝最小线宽 6。'],
+ ['C2 对角双体', c2(INK,PRI), '左下大块＝库，右上小块＝被接出去的那一份，对角留 12 的空。'],
+ ['C3 基线双体', c3(INK,PRI), '一条横轴托住一大一小两块：同一根轴上，体量差 2.4 倍。'],
+ ['C4 一份＋两份', c4(INK,PRI), '左侧一份原始内容，右侧两处副本，上面那份是活跃的（蓝）。']
+];
+document.body.innerHTML=OPTS.map(([n,g,d])=>`<div class="b">${svg(g,170)}
+<div class="s">${svg(g,24)}${svg(g,16)}</div>
+<div class="t"><b>${n}</b>${d}</div></div>`).join('');
+</script></body></html>

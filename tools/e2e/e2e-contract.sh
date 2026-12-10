@@ -10,7 +10,8 @@
 # Everything runs inside a throwaway LOCALAPPDATA; the real repo is untouched.
 set -u
 
-BIN=${BIN:-/d/project/skillManager/bin}
+REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+BIN=${BIN:-$REPO_ROOT/bin}
 SKILLM="$BIN/skillm.exe"
 UI="$BIN/skillmui.exe"
 ROOT=$(mktemp -d) || exit 1
