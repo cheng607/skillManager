@@ -97,9 +97,10 @@ input,select{font:inherit;color:inherit}
 .srow:hover{background:rgba(120,120,128,.12)}
 .srow .lbl{flex:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .srow .c{margin-left:auto;font-size:11px;font-weight:400;color:var(--ink-3);font-variant-numeric:tabular-nums}
-/* 「仓库」= 全部 skill：当前就在全量列表时给一层浅灰底，读作"所在的这一档" */
+/* 「仓库」= 全部 skill：只加字重和蓝计数，不铺底色 —— 侧栏里铺一层灰会让
+   它读成"选中项"，和下面的分组项抢视觉。 */
 .srow.sect{margin:10px 0 2px}
-.srow.sect.on{background:rgba(120,120,128,.13);color:var(--ink);font-weight:590}
+.srow.sect.on{color:var(--ink);font-weight:590}
 .srow.sect.on .c{color:var(--accent)}
 
 /* ── 分组标题可折叠 ────────────────────────────────────────────────

@@ -293,9 +293,12 @@ function viewLibrary(){
   const fOn=f=>(!state.grp&&(state.flag||'')===f)?'on':'';
   const fseg=(label,count,f)=>`<button class="${fOn(f)}" data-page="library" data-flag="${f}"
       title="${f?`只看${label}`:'看全部 skill'}"><span>${label}</span><b>${count}</b></button>`;
-  const title=state.grp?state.grp:state.flag==='on'?'启用中':state.flag==='off'?'已停用':'仓库';
-  const sub=state.grp?`<button class="btn ghost sm" data-clear="1">← 返回全部</button>`
-    :state.flag?`<button class="btn ghost sm" data-clear="1">← 返回全部</button>`
+  // 标题固定是「仓库」（进分组时换成组名）；启用/停用只是过滤列表，不换标题、
+  // 也不再挂「← 返回全部」——回全量走侧栏那行「仓库」，副标题交代当前只看什么。
+  const title=state.grp?state.grp:'仓库';
+  const sub=state.grp?`<span>${list.length} 个 skill</span>`
+    :state.flag==='on'?`<span>只看启用中</span><span class="sep"></span><span>共 ${DATA.length} 个 skill</span>`
+    :state.flag==='off'?`<span>只看已停用</span><span class="sep"></span><span>共 ${DATA.length} 个 skill</span>`
     :`<span>${DATA.length} 个 skill</span><span class="sep"></span><span>${GROUPS.length} 个分组</span><span class="sep"></span><span>${TOOLS.filter(t=>t.linked).length} 个工具读同一目录</span>`;
   return `<div class="phead"><div><h1>${esc(title)}</h1><div class="sub">${sub}</div></div>
     <div class="pactions">
@@ -769,7 +772,7 @@ async function confirmPlan(){
 document.addEventListener('click',async e=>{
   // 点弹层外的暗区关掉摊开的分组（别的弹层是流程性的，不随手关）
   if(e.target.classList.contains('mask')&&state.deck){state.deck=null;render();return;}
-  const el=e.target.closest('[data-page],[data-flag],[data-grp],[data-skill],[data-view],[data-act],[data-setgrp],[data-tab],[data-clear],[data-gmenu],[data-swatch],[data-cp],[data-pick],[data-filltool],[data-deck]');
+  const el=e.target.closest('[data-page],[data-flag],[data-grp],[data-skill],[data-view],[data-act],[data-setgrp],[data-tab],[data-gmenu],[data-swatch],[data-cp],[data-pick],[data-filltool],[data-deck]');
   if(!el)return;
   if(el.dataset.deck){state.deck=el.dataset.deck;state.sel=null;render();return;}
   if(el.dataset.pick){
@@ -792,7 +795,6 @@ document.addEventListener('click',async e=>{
     const n=el.dataset.gmenu,g=GROUPS.find(x=>x.name===n);
     state.modal={mode:'edit',name:n,color:g?.color||'#007AFF',draft:n,count:DATA.filter(s=>s.grp===n).length,err:''};render();return;
   }
-  if(el.dataset.clear){state.grp=null;state.flag=null;render();return;}
   if(el.dataset.view){state.view=el.dataset.view;render();return;}
   if(el.dataset.flag!==undefined){
     // 仓库视图（全部 / 启用中 / 已停用）与分组筛选是互斥的：从分组里点
