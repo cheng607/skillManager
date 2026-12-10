@@ -1,0 +1,1088 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>skillm · 交互原型 v0.1</title>
+<style>
+:root{
+  --bg:#f5f6f8; --panel:#ffffff; --panel-2:#fbfbfc; --border:#e4e6ea; --border-strong:#d3d6dc;
+  --text:#14171c; --muted:#6b7280; --faint:#9aa0a6;
+  --accent:#2f6feb; --accent-weak:#eaf1fe;
+  --ok:#1f8a4c; --ok-weak:#e8f6ee;
+  --warn:#b45309; --warn-weak:#fdf3e3;
+  --danger:#c62828; --danger-weak:#fdeceb;
+  --shadow:0 1px 2px rgba(16,24,40,.04), 0 8px 24px rgba(16,24,40,.06);
+  --r:8px; --r-lg:12px;
+  --mono:ui-monospace,SFMono-Regular,Consolas,"Liberation Mono",monospace;
+}
+@media (prefers-color-scheme: dark){
+  :root{
+    --bg:#0f1115; --panel:#161a20; --panel-2:#1b2027; --border:#262c35; --border-strong:#333a45;
+    --text:#e6e8ec; --muted:#9aa3af; --faint:#6f7885;
+    --accent:#6ea0ff; --accent-weak:#1b2740;
+    --ok:#4ade80; --ok-weak:#13261b;
+    --warn:#fbbf24; --warn-weak:#2a2110;
+    --danger:#f87171; --danger-weak:#2c1618;
+    --shadow:0 1px 2px rgba(0,0,0,.4), 0 8px 24px rgba(0,0,0,.35);
+  }
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{
+  background:var(--bg); color:var(--text);
+  font-family:system-ui,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;
+  font-size:13px; line-height:1.55; -webkit-font-smoothing:antialiased;
+}
+.app{
+  max-width:1240px; margin:0 auto; background:var(--panel);
+  border:1px solid var(--border); border-radius:var(--r-lg);
+  box-shadow:var(--shadow); overflow:hidden; min-height:760px;
+  display:flex; flex-direction:column;
+}
+.titlebar{
+  display:flex; align-items:center; gap:14px; padding:0 14px; height:46px;
+  border-bottom:1px solid var(--border); background:var(--panel-2);
+}
+.brand{font-weight:600; font-size:13px; letter-spacing:.2px}
+.brand small{font-weight:400; color:var(--faint); margin-left:6px; font-size:11px}
+.tabs{display:flex; gap:2px; margin-left:8px}
+.tab{
+  appearance:none; border:0; background:transparent; color:var(--muted);
+  font-size:12.5px; padding:6px 10px; border-radius:6px; cursor:pointer;
+  font-family:inherit; display:flex; align-items:center; gap:5px;
+}
+.tab:hover{background:var(--panel-2); color:var(--text)}
+.tab.on{background:var(--accent-weak); color:var(--accent); font-weight:500}
+.pill-count{font-size:10.5px; background:var(--danger); color:#fff; border-radius:9px; padding:0 5px; line-height:15px}
+.titlebar .grow{flex:1}
+.searchbox{
+  display:flex; align-items:center; gap:6px; border:1px solid var(--border);
+  border-radius:6px; padding:4px 8px; color:var(--faint); font-size:12px; background:var(--panel);
+}
+.searchbox input{border:0; outline:0; background:transparent; color:var(--text); font-family:inherit; font-size:12px; width:132px}
+.toggle{
+  display:flex; align-items:center; gap:6px; font-size:12px; color:var(--muted);
+  cursor:pointer; user-select:none; border:1px solid var(--border);
+  border-radius:6px; padding:4px 8px; background:var(--panel);
+}
+.toggle .box{width:12px; height:12px; border:1.5px solid var(--border-strong); border-radius:3px; display:inline-block}
+.toggle.on{color:var(--accent); border-color:var(--accent)}
+.toggle.on .box{background:var(--accent); border-color:var(--accent); box-shadow:inset 0 0 0 2px var(--panel)}
+
+.statusstrip{
+  display:flex; align-items:center; gap:10px; padding:8px 14px;
+  border-bottom:1px solid var(--border); background:var(--panel); flex-wrap:wrap;
+}
+.chip{
+  display:inline-flex; align-items:center; gap:5px; font-size:11.5px;
+  border:1px solid var(--border); border-radius:20px; padding:2px 9px; color:var(--muted);
+  background:var(--panel); cursor:pointer;
+}
+.chip b{font-weight:500; color:var(--text)}
+.chip.warn{border-color:var(--warn-weak); background:var(--warn-weak); color:var(--warn)}
+.chip.danger{border-color:var(--danger-weak); background:var(--danger-weak); color:var(--danger)}
+.chip.ghost{border-style:dashed; cursor:default}
+.statusstrip .spacer{flex:1}
+.hint{font-size:11.5px; color:var(--faint)}
+
+.main{display:flex; flex:1; min-height:0}
+.rail{width:196px; border-right:1px solid var(--border); padding:12px 10px; flex:0 0 auto; background:var(--panel-2)}
+.rail h4{margin:10px 6px 6px; font-size:11px; font-weight:500; color:var(--faint); letter-spacing:.4px}
+.rail .sep{height:1px; background:var(--border); margin:12px 6px}
+.fitem{
+  display:flex; justify-content:space-between; align-items:center; gap:6px;
+  padding:5px 8px; border-radius:6px; color:var(--muted); cursor:pointer; font-size:12.5px;
+}
+.fitem:hover{background:var(--panel)}
+.fitem.on{background:var(--panel); color:var(--text); font-weight:500; box-shadow:inset 0 0 0 1px var(--border)}
+.fitem .n{color:var(--faint); font-size:11.5px}
+.fitem.on .n{color:var(--accent)}
+
+.content{flex:1; min-width:0; display:flex; flex-direction:column}
+
+.matrixwrap{display:flex; flex:1; min-height:0}
+.mtable{flex:1; min-width:0; min-height:0; display:flex; flex-direction:column}
+.mhead,.mrow{
+  display:grid; grid-template-columns:minmax(180px,1fr) 84px 84px 84px;
+  align-items:center; padding:0 14px;
+}
+.mhead{
+  height:34px; border-bottom:1px solid var(--border); font-size:11.5px;
+  color:var(--faint); background:var(--panel-2); position:sticky; top:0; z-index:2;
+}
+.mhead .col{display:flex; flex-direction:column; align-items:center; gap:0; line-height:1.15; cursor:pointer}
+.mhead .col b{font-weight:500; color:var(--muted); font-size:11.5px}
+.mhead .col span{font-size:9.5px; color:var(--faint)}
+.mrows{overflow:auto; flex:1}
+.mrow{
+  height:44px; border-bottom:1px solid var(--border); cursor:default; position:relative;
+}
+.mrow:hover{background:var(--panel-2)}
+.mrow.sel{background:var(--accent-weak)}
+.mrow.sel::before{content:""; position:absolute; left:0; top:0; bottom:0; width:2px; background:var(--accent)}
+.name{display:flex; align-items:center; gap:8px; min-width:0}
+.name .nm{font-size:12.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.name .desc{font-size:11px; color:var(--faint); white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.name .tag{
+  font-size:10px; color:var(--muted); border:1px solid var(--border);
+  border-radius:3px; padding:0 4px; line-height:14px; flex:0 0 auto;
+}
+.mini{
+  font-size:9.5px; color:var(--faint); border:1px solid var(--border);
+  border-radius:8px; padding:0 4px; line-height:13px; flex:0 0 auto; cursor:help;
+}
+.cellwrap{display:flex; justify-content:center}
+.cell{
+  width:26px; height:26px; border-radius:7px; border:1px solid transparent;
+  display:flex; align-items:center; justify-content:center; cursor:pointer; background:transparent;
+  position:relative; padding:0;
+}
+.cell:hover{border-color:var(--border); background:var(--panel)}
+.d{width:11px; height:11px; border-radius:50%; display:block; position:relative; box-sizing:border-box}
+.d.on{background:var(--ok)}
+.d.none{border:1.5px solid var(--faint); opacity:.55}
+.d.half{border:1.5px solid var(--warn)}
+.d.half::after{content:""; position:absolute; left:0; top:0; width:4.5px; height:6.5px; background:var(--warn); border-radius:6px 0 0 6px}
+.d.off{border:1.5px solid var(--faint); opacity:.7}
+.d.off::after{content:""; position:absolute; left:-1.5px; top:4px; width:11px; height:1.5px; background:var(--faint); transform:rotate(-45deg); border-radius:1px}
+.d.err{background:var(--ok)}
+.d.err::after{content:""; position:absolute; right:-3px; top:-3px; width:5px; height:5px; border-radius:50%; background:var(--danger); border:1px solid var(--panel)}
+.d.na{width:3.5px; height:3.5px; background:var(--faint); opacity:.4}
+
+.drawer{
+  width:308px; flex:0 0 auto; border-left:1px solid var(--border);
+  background:var(--panel); padding:14px; overflow:auto;
+}
+.drawer.empty{display:flex; align-items:center; justify-content:center; color:var(--faint); font-size:12px}
+.dtitle{display:flex; align-items:flex-start; justify-content:space-between; gap:8px}
+.dtitle h3{margin:0; font-size:14px; font-weight:600}
+.dtitle .v{font-size:11px; color:var(--faint)}
+.close{border:0; background:transparent; color:var(--faint); cursor:pointer; font-size:16px; line-height:1; padding:2px 4px}
+.meta{display:flex; flex-wrap:wrap; gap:6px; margin-top:8px}
+.meta .kv{font-size:11px; color:var(--muted); border:1px solid var(--border); border-radius:4px; padding:1px 6px}
+.sect{margin-top:16px}
+.sect h5{margin:0 0 6px; font-size:11px; color:var(--faint); font-weight:500; letter-spacing:.3px}
+.why{
+  border-radius:var(--r); padding:9px 10px; font-size:12px; line-height:1.5;
+  border:1px solid var(--warn-weak); background:var(--warn-weak); color:var(--warn);
+}
+.why .t{font-weight:600; margin-bottom:2px}
+.why .d{color:inherit; opacity:.85; font-size:11.5px; background:none; width:auto; height:auto; border-radius:0}
+.why .d::after{display:none}
+.why.bad{border-color:var(--danger-weak); background:var(--danger-weak); color:var(--danger)}
+.why.ok{border-color:var(--ok-weak); background:var(--ok-weak); color:var(--ok)}
+.rowbtns{display:flex; gap:6px; margin-top:8px; flex-wrap:wrap}
+.btn{
+  font-family:inherit; font-size:12px; padding:4px 9px; border-radius:6px;
+  border:1px solid var(--border); background:var(--panel); color:var(--text); cursor:pointer;
+}
+.btn:hover{border-color:var(--border-strong); background:var(--panel-2)}
+.btn.primary{background:var(--accent); border-color:var(--accent); color:#fff}
+.btn.primary:hover{filter:brightness(.95)}
+.btn.danger{color:var(--danger); border-color:var(--danger-weak); background:var(--danger-weak)}
+.btn.ghost{border-style:dashed}
+.btn:disabled{opacity:.5; cursor:not-allowed}
+.bindlist{display:flex; flex-direction:column; gap:4px}
+.bindrow{display:flex; align-items:center; gap:7px; font-size:12px; padding:3px 0}
+.bindrow .an{width:96px; color:var(--muted); display:flex; align-items:center; gap:6px}
+.bindrow .st{font-size:11px; color:var(--faint)}
+.code{
+  font-family:var(--mono); font-size:11px; background:var(--panel-2); border:1px solid var(--border);
+  border-radius:6px; padding:7px 8px; color:var(--muted); word-break:break-all; position:relative;
+}
+.code .copy{position:absolute; right:6px; top:5px; font-size:10px; border:1px solid var(--border); border-radius:4px; padding:0 4px; background:var(--panel); color:var(--faint); cursor:pointer; font-family:inherit}
+.diff{font-family:var(--mono); font-size:11px; line-height:1.7; background:var(--panel-2); border:1px solid var(--border); border-radius:6px; padding:8px 10px; white-space:pre-wrap}
+.diff .add{color:var(--ok)}
+.diff .del{color:var(--danger)}
+
+.page{padding:16px 18px 24px; overflow:auto; flex:1; min-width:0; display:flex; flex-direction:column; align-items:stretch}
+.page > *{flex:0 0 auto}
+.page h2{margin:0 0 2px; font-size:15px; font-weight:600}
+.page .sub{color:var(--muted); font-size:12px; margin-bottom:14px}
+.cards{display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px}
+.card{border:1px solid var(--border); border-radius:var(--r); padding:10px 12px; background:var(--panel-2)}
+.card .lb{font-size:11px; color:var(--faint)}
+.card .num{font-size:20px; font-weight:600; margin-top:2px}
+.card .num.warn{color:var(--warn)} .card .num.danger{color:var(--danger)}
+.issuetable{margin-top:14px; border:1px solid var(--border); border-radius:var(--r); overflow:hidden}
+.issuerow{display:grid; grid-template-columns:74px minmax(0,1fr) minmax(140px,220px) 84px; gap:10px; align-items:center; padding:9px 12px; border-bottom:1px solid var(--border); font-size:12px}
+.issuerow:last-child{border-bottom:0}
+.issuerow.head{background:var(--panel-2); color:var(--faint); font-size:11px}
+.sev{font-size:10.5px; border-radius:20px; padding:1px 7px; text-align:center; width:fit-content}
+.sev.warn{background:var(--warn-weak); color:var(--warn)}
+.sev.danger{background:var(--danger-weak); color:var(--danger)}
+.sev.info{background:var(--accent-weak); color:var(--accent)}
+.issuerow .path{font-family:var(--mono); font-size:10.5px; color:var(--faint); word-break:break-all}
+
+.crumb{display:flex; align-items:center; gap:8px; font-size:12px; color:var(--faint); margin-bottom:10px}
+.crumb a{color:var(--muted); cursor:pointer; text-decoration:none}
+.prev-grid{display:grid; grid-template-columns:minmax(0,1fr) 260px; gap:14px}
+.box{border:1px solid var(--border); border-radius:var(--r); background:var(--panel)}
+.box .bh{display:flex; align-items:center; justify-content:space-between; padding:8px 12px; border-bottom:1px solid var(--border); font-size:11.5px; color:var(--muted); font-weight:500}
+.box .bd{padding:10px 12px}
+.chgrow{display:grid; grid-template-columns:72px minmax(0,1fr) 62px; gap:8px; align-items:center; font-size:11.5px; padding:5px 0; border-bottom:1px dashed var(--border)}
+.chgrow:last-child{border-bottom:0}
+.chgrow .act{font-size:10.5px; color:var(--accent); background:var(--accent-weak); border-radius:3px; padding:0 5px; text-align:center}
+.chgrow .p{font-family:var(--mono); font-size:10.5px; color:var(--muted); word-break:break-all}
+.chgrow .sz{color:var(--faint); font-size:10.5px; text-align:right}
+.callout{border-radius:var(--r); padding:9px 11px; font-size:11.5px; line-height:1.55; border:1px solid var(--warn-weak); background:var(--warn-weak); color:var(--warn)}
+.callout b{font-weight:600}
+.footbar{
+  position:sticky; bottom:0; display:flex; align-items:center; gap:10px; padding:10px 18px;
+  border-top:1px solid var(--border); background:var(--panel); margin:auto -18px -24px;
+}
+.footbar .grow{flex:1}
+.check{display:flex; align-items:center; gap:6px; font-size:11.5px; color:var(--muted); cursor:pointer}
+.check input{accent-color:var(--accent)}
+
+.steps{display:flex; align-items:center; gap:6px; margin-bottom:16px; flex-wrap:wrap}
+.step{display:flex; align-items:center; gap:6px; font-size:11.5px; color:var(--faint)}
+.step .no{width:18px; height:18px; border-radius:50%; border:1px solid var(--border-strong); display:flex; align-items:center; justify-content:center; font-size:10.5px}
+.step.on{color:var(--text)}
+.step.on .no{background:var(--accent); border-color:var(--accent); color:#fff}
+.step.done .no{background:var(--ok-weak); border-color:var(--ok); color:var(--ok)}
+.step .ln{width:16px; height:1px; background:var(--border)}
+.prog{height:6px; border-radius:4px; background:var(--panel-2); overflow:hidden; border:1px solid var(--border)}
+.prog i{display:block; height:100%; width:0; background:var(--accent); transition:width .3s}
+.reslist{display:flex; flex-direction:column; gap:2px; font-size:12px}
+.resrow{display:grid; grid-template-columns:20px minmax(0,1fr) 76px; gap:8px; align-items:center; padding:5px 0; border-bottom:1px dashed var(--border)}
+.resrow:last-child{border-bottom:0}
+.resrow .ic{font-size:11px}
+.resrow .ok{color:var(--ok)} .resrow .bad{color:var(--danger)} .resrow .skip{color:var(--faint)}
+.resrow .p{font-family:var(--mono); font-size:10.5px; color:var(--muted); word-break:break-all}
+
+.hist{display:flex; flex-direction:column; gap:8px}
+.hrow{border:1px solid var(--border); border-radius:var(--r); padding:9px 12px; font-size:12px; background:var(--panel)}
+.hrow .top{display:flex; align-items:center; gap:10px}
+.hrow .when{font-family:var(--mono); font-size:11px; color:var(--faint)}
+.hrow .op{font-weight:500}
+.hrow .grow{flex:1}
+.hrow .dwrap{margin-top:8px}
+
+.setgrid{display:grid; grid-template-columns:200px minmax(0,1fr); gap:10px 14px; align-items:center; max-width:640px; font-size:12.5px}
+.setgrid .lbl{color:var(--muted)}
+.setgrid input[type=text]{font-family:var(--mono); font-size:11.5px; padding:5px 8px; border:1px solid var(--border); border-radius:6px; background:var(--panel); color:var(--text); width:100%}
+.radios{display:flex; gap:12px; font-size:12px; color:var(--muted)}
+.radios label{display:flex; align-items:center; gap:5px; cursor:pointer}
+.agents{display:flex; flex-wrap:wrap; gap:6px}
+.agent{border:1px solid var(--border); border-radius:20px; padding:2px 9px; font-size:11.5px; color:var(--muted); cursor:pointer}
+.agent.on{border-color:var(--accent); color:var(--accent); background:var(--accent-weak)}
+
+.toast{
+  position:fixed; left:50%; bottom:26px; transform:translateX(-50%) translateY(8px);
+  background:#1f2430; color:#fff; font-size:12px; padding:7px 14px; border-radius:20px;
+  opacity:0; pointer-events:none; transition:all .18s ease; z-index:99;
+}
+.toast.show{opacity:1; transform:translateX(-50%) translateY(0)}
+
+.anno{
+  display:none; font-size:9px; line-height:13px; min-width:13px; height:13px; padding:0 3px;
+  border-radius:7px; background:#e8453c; color:#fff; text-align:center; font-weight:600;
+  margin-right:5px; flex:0 0 auto; cursor:help; font-style:normal;
+}
+body.annotate .anno{display:inline-block}
+body.annotate .anno-abs{display:block}
+.anno-abs{display:none; position:absolute; top:4px; right:4px; z-index:5}
+
+.menu{
+  position:fixed; z-index:80; min-width:156px; background:var(--panel); border:1px solid var(--border);
+  border-radius:8px; box-shadow:var(--shadow); padding:4px; font-size:12px;
+}
+.menu button{
+  display:block; width:100%; text-align:left; border:0; background:transparent; color:var(--text);
+  font-family:inherit; font-size:12px; padding:5px 8px; border-radius:5px; cursor:pointer;
+}
+.menu button:hover{background:var(--panel-2)}
+.menu .sep{height:1px; background:var(--border); margin:4px 2px}
+.menu .mh{font-size:10.5px; color:var(--faint); padding:3px 8px}
+
+@media (max-width:1080px){
+  .drawer{display:none}
+  .cards{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="titlebar">
+    <div class="brand">skillm <small>原型 v0.1</small></div>
+    <div class="tabs" id="tabs">
+      <button class="tab" data-page="doctor">体检 <span class="pill-count">3</span></button>
+      <button class="tab on" data-page="matrix">矩阵</button>
+      <button class="tab" data-page="history">历史</button>
+      <button class="tab" data-page="settings">设置</button>
+    </div>
+    <div class="grow"></div>
+    <div class="searchbox">
+      <span class="anno" data-n="2" title="② 搜索范围：只匹配名字，还是也搜 description 与正文？">2</span>
+      <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg>
+      <input id="q" placeholder="搜索 skill   /">
+    </div>
+    <div class="toggle" id="annoToggle" title="打开后显示 13 个评审点编号，鼠标悬停可看说明"><i class="box"></i>评审标注</div>
+  </div>
+
+  <div class="statusstrip" id="statusstrip"></div>
+  <div class="main" id="main"></div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+const AGENTS = [
+  {id:'wb', label:'WorkBuddy', short:'WB'},
+  {id:'cx', label:'Codex', short:'CX'},
+  {id:'pi', label:'Pi', short:'PI'}
+];
+const SERVED = ['Claude Code','Cursor','OpenCode'];
+
+const SKILLS = [
+  {id:'cangjie-skill', desc:'拆书蒸馏', ver:'2.5.0', tag:'writing', src:'git · kangarooking/cangjie-skill', hash:'afcb196b…c903798', risk:'exec', riskn:4, bind:{wb:'on',cx:'on',pi:'none'}, also:['Claude Code','OpenCode']},
+  {id:'code-review', desc:'代码评审', ver:'1.4.0', tag:'coding', src:'git · 本地', hash:'3f9a2c41…b7e12', bind:{wb:'on',cx:'half',pi:'on'},
+    why:{cx:{kind:'warn', t:'被同名副本遮蔽', d:'~/.codex/skills/code-review 早于库内版本（09-12 vs 12-07），Codex 按路径去重后未加载本包', fix:['合并两版','忽略']}}},
+  {id:'git-commit-msg', desc:'提交信息生成', ver:'0.9.2', tag:'coding', src:'本地 · 手工创建', hash:'b81d77a0…41c2', bind:{wb:'none',cx:'on',pi:'off'}},
+  {id:'api-design', desc:'接口设计规范', ver:'1.1.0', tag:'coding', src:'本地 · 手工创建', hash:'d0e4c519…9a31', bind:{wb:'none',cx:'none',pi:'none'}},
+  {id:'pdf-extract', desc:'PDF 抽取', ver:'3.0.1', tag:'writing', src:'url · registry.local', hash:'55aa02fe…8d70', risk:'net', riskn:0, bind:{wb:'on',cx:'err',pi:'on'},
+    why:{cx:{kind:'bad', t:'投影已断开', d:'目标目录被外部删除，账本仍记录 binding b_7f3a。Codex 侧看不到此 skill。', fix:['重建投影','从此工具解绑']}}},
+  {id:'writing-router', desc:'写作任务路由', ver:'1.0.4', tag:'writing', src:'git · 私有仓库', hash:'e19c3320…aa07', bind:{wb:'on',cx:'on',pi:'on'}},
+  {id:'figma-bridge', desc:'设计稿读取', ver:'2.0.0', tag:'coding', src:'url · registry.local', hash:'77bc9e12…3ff8', bind:{wb:'half',cx:'none',pi:'none'}, also:['Cursor'],
+    why:{wb:{kind:'warn', t:'格式不合法，未加载', d:'SKILL.md 缺少 description 字段（该工具必填）；文件存在但被静默跳过', fix:['补全字段','查看原文']}}},
+  {id:'old-draft', desc:'早期草稿', ver:'0.3.0', tag:'writing', src:'本地', hash:'1a2b3c44…0d9e', bind:{wb:'none',cx:'none',pi:'na'}},
+  {id:'prompt-lint', desc:'提示词检查', ver:'1.2.1', tag:'writing', src:'git · 社区', hash:'9f01ab73…55c1', bind:{wb:'on',cx:'on',pi:'none'}, also:['OpenCode','Cursor','Claude Code']},
+  {id:'sql-review', desc:'SQL 评审', ver:'0.6.0', tag:'coding', src:'本地', hash:'60d1e8aa…77b4', bind:{wb:'none',cx:'on',pi:'on'}}
+];
+
+const CHECKPOINTS = [
+  {when:'今天 14:12', op:'绑定 3 项', detail:'code-review → Codex / Pi；warning 1', n:'b_7f3b'},
+  {when:'今天 14:03', op:'收编 12 项', detail:'接管 ~/.workbuddy/skills 与 ~/.codex/skills，转 junction 9 项，保留只读 3 项', n:'b_51a0'},
+  {when:'昨天 22:41', op:'升级 cangjie-skill', detail:'v2.4.1 → v2.5.0，投影已同步 2 个工具', n:'r_19c4'},
+  {when:'12-05 16:20', op:'修复断链', detail:'重建 pdf-extract 到 WorkBuddy / Pi 的投影', n:'b_33e1'},
+  {when:'12-04 09:05', op:'初始化库', detail:'库路径 D:/skillManager/library，导入 8 个包', n:'b_0001'}
+];
+
+const state = {
+  page:'matrix',
+  selected:'code-review',
+  filter:'all',
+  q:'',
+  anno:false,
+  pending:null,
+  previewPhase:'plan',
+  exec:null,
+  wizard:1,
+  scanning:0,
+  diffOpen:null,
+  annoSeen:false
+};
+
+const $ = (s, r) => (r || document).querySelector(s);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const skill = id => SKILLS.find(s => s.id === id);
+const agentLabel = id => (AGENTS.find(a => a.id === id) || {}).label || id;
+
+function counts(){
+  const c = {all:SKILLS.length, bad:0, half:0, off:0, none:0, err:0};
+  SKILLS.forEach(s => {
+    const v = Object.values(s.bind);
+    if (v.includes('err')) c.err++;
+    if (v.includes('half')) c.half++;
+    if (v.includes('off')) c.off++;
+    if (v.every(x => x === 'none' || x === 'na')) c.none++;
+    if (v.includes('half') || v.includes('err')) c.bad++;
+  });
+  return c;
+}
+function unboundCount(){ return SKILLS.filter(s => Object.values(s.bind).filter(v => v === 'none').length > 0).length; }
+
+function toast(msg){
+  const t = $('#toast'); t.textContent = msg; t.classList.add('show');
+  clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), 2200);
+}
+
+function renderStatus(){
+  const c = counts();
+  $('#statusstrip').innerHTML = `
+    <span class="chip warn" data-go="doctor" title="点击进入体检">${c.half + c.err} 项待处理</span>
+    <span class="chip" data-go="doctor">断链 1</span>
+    <span class="chip" data-go="doctor">重复 3 组</span>
+    <span class="chip ghost">库 D:/skillManager/library · ${SKILLS.length} 个包</span>
+    <span class="spacer"></span>
+    <span class="hint">最近校验 14:28 · 校验通过 ${c.all - c.err} / ${c.all}</span>
+    <span class="anno" data-n="1" title="① 顶部状态条：待处理计数是否要常驻？点它直接进体检是否合理？">1</span>
+  `;
+  $$('[data-go]').forEach(el => el.onclick = () => go(el.dataset.go));
+}
+
+function renderTabs(){
+  $$('#tabs .tab').forEach(t => {
+    t.classList.toggle('on', t.dataset.page === state.page);
+    t.onclick = () => go(t.dataset.page);
+  });
+}
+
+function go(page, opts){
+  state.page = page;
+  if (page !== 'wizard' && state.scanTimer) { clearInterval(state.scanTimer); state.scanTimer = null; }
+  if (page !== 'preview') state.previewPhase = 'plan';
+  render();
+  if (opts && opts.skill) {
+    state.selected = opts.skill;
+    if (page === 'matrix') renderMatrix();
+  }
+}
+
+function render(){
+  renderTabs(); renderStatus();
+  const m = $('#main');
+  if (state.page === 'matrix') m.innerHTML = viewMatrix();
+  else if (state.page === 'doctor') m.innerHTML = viewDoctor();
+  else if (state.page === 'preview') m.innerHTML = viewPreview();
+  else if (state.page === 'history') m.innerHTML = viewHistory();
+  else if (state.page === 'settings') m.innerHTML = viewSettings();
+  else if (state.page === 'wizard') m.innerHTML = viewWizard();
+  bindPage();
+  if (state.page === 'matrix') renderMatrix();
+}
+
+function filtered(){
+  const c = counts();
+  let list = SKILLS.slice();
+  if (state.filter === 'bad') list = list.filter(s => Object.values(s.bind).includes('half') || Object.values(s.bind).includes('err'));
+  if (state.filter === 'half') list = list.filter(s => Object.values(s.bind).includes('half'));
+  if (state.filter === 'none') list = list.filter(s => Object.values(s.bind).some(v => v === 'none'));
+  if (state.filter === 'off') list = list.filter(s => Object.values(s.bind).includes('off'));
+  if (state.q) list = list.filter(s => (s.id + s.desc).toLowerCase().includes(state.q.toLowerCase()));
+  return list;
+}
+
+function viewMatrix(){
+  const c = counts();
+  return `
+  <div class="rail">
+    <h4>筛选 <span class="anno" data-n="3" title="③ 左侧筛选：'重复 3 组' 的口径要不要保留在筛选里？还是只进体检页？">3</span></h4>
+    <div class="fitem ${state.filter==='all'?'on':''}" data-f="all"><span>全部</span><span class="n">${c.all}</span></div>
+    <div class="fitem ${state.filter==='bad'?'on':''}" data-f="bad"><span>有异常</span><span class="n">${c.bad}</span></div>
+    <div class="fitem ${state.filter==='half'?'on':''}" data-f="half"><span>已绑定未生效</span><span class="n">${c.half}</span></div>
+    <div class="fitem ${state.filter==='off'?'on':''}" data-f="off"><span>已禁用</span><span class="n">${c.off}</span></div>
+    <div class="fitem ${state.filter==='none'?'on':''}" data-f="none"><span>未绑定任何工具</span><span class="n">${unboundCount()}</span></div>
+    <div class="sep"></div>
+    <h4>按 tag 分组</h4>
+    <div class="fitem"><span>coding</span><span class="n">6</span></div>
+    <div class="fitem"><span>writing</span><span class="n">4</span></div>
+    <div class="fitem"><span>未分类</span><span class="n">2</span></div>
+    <div class="sep"></div>
+    <button class="btn primary" style="width:100%;margin-bottom:8px" data-act="wizard">收编向导</button>
+    <div class="hint" style="padding:0 6px">拖入文件夹或 .zip<br>可直接走导入预演</div>
+  </div>
+  <div class="matrixwrap">
+    <div class="mtable">
+      <div class="mhead">
+        <div style="display:flex;align-items:center">
+          skill
+          <span class="anno" data-n="4" title="④ 列头：是否要加一列/角标表示 '会读我目录的其他工具'（Claude/Cursor/OpenCode）？">4</span>
+        </div>
+        <div class="col" title="WorkBuddy：~/.workbuddy/skills"><b>WorkBuddy</b><span>user</span></div>
+        <div class="col" title="Codex：~/.codex/skills"><b>Codex</b><span>user</span></div>
+        <div class="col" title="Pi：~/.pi/agent/skills"><b>Pi</b><span>user</span></div>
+      </div>
+      <div class="mrows" id="mrows">
+        ${filtered().map(rowHtml).join('')}
+      </div>
+      <div class="legend" style="display:flex;gap:14px;flex-wrap:wrap;padding:9px 14px;border-top:1px solid var(--border);font-size:11px;color:var(--muted);align-items:center">
+        <span class="anno" data-n="5" title="⑤ 六态语义与图例：是否要增加 '已禁用' 与 '不适用' 的区分？灰点会不会看不懂？">5</span>
+        <span style="display:flex;align-items:center;gap:5px"><i class="d on"></i>生效</span>
+        <span style="display:flex;align-items:center;gap:5px"><i class="d half"></i>已绑定未生效</span>
+        <span style="display:flex;align-items:center;gap:5px"><i class="d none"></i>未绑定</span>
+        <span style="display:flex;align-items:center;gap:5px"><i class="d off"></i>已禁用</span>
+        <span style="display:flex;align-items:center;gap:5px"><i class="d err"></i>异常</span>
+        <span style="display:flex;align-items:center;gap:5px"><i class="d na"></i>不适用</span>
+        <span style="margin-left:auto"><span class="anno" data-n="6" title="⑥ 单元格交互：单击=预演绑定 / 右键=作用域与部署方式，同意吗？">6</span>单击格子＝预演绑定 · 右键＝作用域/部署方式</span>
+      </div>
+    </div>
+    ${drawerHtml()}
+  </div>`;
+}
+
+function rowHtml(s){
+  const cells = AGENTS.map(a => {
+    const st = s.bind[a.id];
+    const t = st === 'half' || st === 'err' ? '打开原因' : st === 'on' ? '解绑 / 改部署方式' : st === 'off' ? '启用' : st === 'na' ? '该工具不支持此作用域' : '绑定到' + a.label;
+    return `<div class="cellwrap"><button class="cell" data-cell="${s.id}|${a.id}" title="${esc(a.label)} · ${esc(t)}"><i class="d ${st}"></i></button></div>`;
+  }).join('');
+  const badge = s.also && s.also.length
+    ? `<span class="mini" title="另 ${s.also.length} 个工具也会读取此目录：${esc(s.also.join(' / '))}">另${s.also.length}</span>` : '';
+  return `<div class="mrow ${state.selected===s.id?'sel':''}" data-row="${s.id}">
+    <div class="name">
+      <span class="nm">${esc(s.id)}</span>
+      <span class="desc">${esc(s.desc)}</span>
+      <span class="tag">${esc(s.tag)}</span>
+      ${badge}
+    </div>
+    ${cells}
+  </div>`;
+}
+
+function statusText(st){
+  return st==='on' ? '生效' : st==='half' ? '已绑定未生效' : st==='off' ? '已禁用' : st==='err' ? '异常（断链）' : st==='na' ? '不适用' : '未绑定';
+}
+
+function drawerHtml(){
+  const s = skill(state.selected);
+  if (!s) return `<aside class="drawer empty">选择一行查看详情</aside>`;
+  const c = counts();
+  const active = Object.entries(s.bind).filter(([,v]) => v !== 'none' && v !== 'na');
+  const fails = Object.entries(s.bind).filter(([,v]) => v === 'half' || v === 'err');
+
+  const whyBlocks = fails.map(([aid]) => {
+    const w = (s.why || {})[aid];
+    if (!w) return '';
+    return `<div class="why ${w.kind}">
+      <div class="t">${esc(agentLabel(aid))} 未生效：${esc(w.t)}</div>
+      <div class="d">${esc(w.d)}</div>
+      <div class="rowbtns">${(w.fix||[]).map(f => `<button class="btn" data-fix="${esc(f)}">${esc(f)}</button>`).join('')}</div>
+    </div>`;
+  }).join('<div style="height:6px"></div>');
+
+  const okBlock = fails.length ? '' : (active.length
+    ? `<div class="why ok">
+      <div class="t">${active.length} 个工具均已生效</div>
+      <div class="d">校验时间 14:28，内容哈希与库内一致</div>
+    </div>`
+    : `<div class="why" style="border-color:var(--border);background:var(--panel-2);color:var(--muted)">
+      <div class="t" style="font-weight:500">尚未绑定任何工具</div>
+      <div class="d">库里有内容，但没有工具会加载它</div>
+      <div class="rowbtns"><button class="btn primary" data-act="preview" data-skill="${s.id}">绑定到…</button></div>
+    </div>`);
+
+  return `<aside class="drawer">
+    <div class="dtitle">
+      <div>
+        <h3><span class="anno" data-n="7" title="⑦ 详情抽屉：这里的信息顺序（名称→状态→来源→绑定→命令）可以用吗？'原因卡片' 是否该更醒目、放到最顶？">7</span>${esc(s.id)}</h3>
+        <div class="v">v${esc(s.ver)} · ${esc(s.desc)}</div>
+      </div>
+      <button class="close" data-act="close-drawer" title="收起">&times;</button>
+    </div>
+    <div class="meta">
+      <span class="kv">${esc(s.tag)}</span>
+      <span class="kv">${esc(s.src)}</span>
+      <span class="kv">${active.length} 个绑定</span>
+    </div>
+
+    <div class="sect">
+      <h5>状态</h5>
+      ${whyBlocks}${okBlock}
+    </div>
+
+    <div class="sect">
+      <h5>绑定 <span class="anno" data-n="8" title="⑧ 绑定区块：是否需要显示每个绑定的部署方式（junction/copy）与路径？现在只显示状态。">8</span></h5>
+      <div class="bindlist">
+        ${AGENTS.map(a => {
+          const st = s.bind[a.id];
+          return `<div class="bindrow">
+            <span class="an"><i class="d ${st}"></i>${a.label}</span>
+            <span class="st">${esc(statusText(st))}</span>
+          </div>`;
+        }).join('')}
+      </div>
+      ${s.also && s.also.length ? `<div class="callout" style="margin-top:8px"><span class="anno" data-n="9" title="⑨ 连带影响：折叠成角标 ∩N，还是在这里展开详细列表？">9</span>
+        <b>连带：</b>另有 ${s.also.length} 个工具会读这些目录（${esc(s.also.join(' / '))}），改动会一并生效</div>` : ''}
+    </div>
+
+    <div class="sect">
+      <h5>校验</h5>
+      <div class="diff">hash  sha256:${esc(s.hash)}
+${s.risk ? `<span class="add">+ 含脚本</span> scripts/${esc(s.id)}.py（默认不执行）` : `<span class="add">+ 无可执行脚本</span>`}</div>
+    </div>
+
+    <div class="sect">
+      <h5>等价命令 <span class="anno" data-n="13" title="⑬ 等价命令：每处都给一小段，还是收进 '…' 菜单？复制按钮的位置够明显吗？">13</span></h5>
+      <div class="code">skillm why ${esc(s.id)} --agent codex
+        <button class="copy" data-copy="skillm why ${esc(s.id)} --agent codex">复制</button>
+      </div>
+    </div>
+
+    <div class="sect">
+      <div class="rowbtns">
+        <button class="btn primary" data-act="preview" data-skill="${s.id}">预演：绑定到…</button>
+        <button class="btn" data-act="history">检查点</button>
+      </div>
+    </div>
+  </aside>`;
+}
+
+function viewDoctor(){
+  return `<div class="page">
+    <h2>体检</h2>
+    <div class="sub">只在有问题时才有内容；每一项都能直接修复（走同一个预演页）。</div>
+    <div class="cards">
+      <div class="card"><div class="lb">已绑定未生效</div><div class="num warn">2</div></div>
+      <div class="card"><div class="lb">投影断链</div><div class="num danger">1</div></div>
+      <div class="card"><div class="lb">同名重复</div><div class="num warn">3</div></div>
+      <div class="card"><div class="lb">格式不合法</div><div class="num">1</div></div>
+    </div>
+    <div class="issuetable">
+      <div class="issuerow head"><span>级别</span><span>问题</span><span>路径 / 依据</span><span>动作</span></div>
+      <div class="issuerow">
+        <span class="sev warn">未生效</span>
+        <span>code-review 在 Codex 被同名副本遮蔽</span>
+        <span class="path">~/.codex/skills/code-review</span>
+        <span><button class="btn" data-act="preview" data-skill="code-review">修复</button></span>
+      </div>
+      <div class="issuerow">
+        <span class="sev danger">断链</span>
+        <span>pdf-extract → Codex 投影目标不存在</span>
+        <span class="path">C:/Users/Administrator/.codex/skills/pdf-extract</span>
+        <span><button class="btn" data-act="preview" data-skill="pdf-extract">修复</button></span>
+      </div>
+      <div class="issuerow">
+        <span class="sev warn">未生效</span>
+        <span>figma-bridge 缺少 description，WorkBuddy 未加载</span>
+        <span class="path">D:/skillManager/library/figma-bridge/SKILL.md</span>
+        <span><button class="btn" data-act="preview" data-skill="figma-bridge">修复</button></span>
+      </div>
+      <div class="issuerow">
+        <span class="sev info">重复</span>
+        <span>cangjie-skill 存在 3 份副本（内容不同：2.4.1 / 2.5.0）</span>
+        <span class="path">3 处 · 库内为最新</span>
+        <span><button class="btn" data-act="wizard">合并</button></span>
+      </div>
+      <div class="issuerow">
+        <span class="sev info">重复</span>
+        <span>prompt-lint 存在 2 份副本（内容相同）</span>
+        <span class="path">2 处 · 可安全合并</span>
+        <span><button class="btn" data-act="wizard">合并</button></span>
+      </div>
+    </div>
+    <div style="display:flex;gap:8px;margin-top:14px">
+      <button class="btn primary" data-act="preview" data-skill="code-review">全部按建议修复</button>
+      <button class="btn ghost" data-act="export">导出体检报告</button>
+      <span class="hint" style="align-self:center">导出为 md，可贴 issue 或发同事</span>
+    </div>
+  </div>`;
+}
+
+function previewData(){
+  const id = (state.pending && state.pending.skill) || 'code-review';
+  const s = skill(id);
+  return {s, id, isBind:true};
+}
+
+function viewPreview(){
+  const {s, id} = previewData();
+  if (state.previewPhase === 'run' || state.previewPhase === 'done') return viewPreviewRun(s, id);
+  const isUn = state.pending && state.pending.act === 'unbind';
+  const rows = [
+    {p:'C:/Users/Administrator/.codex/skills/' + id, a:isUn?'移除链接':'建立链接', sz:isUn?'—':'junction', note:isUn?'回收账本 b_7f3a':'目录联接，无需管理员'},
+    {p:'C:/Users/Administrator/.pi/agent/skills/' + id, a:isUn?'移除链接':'建立链接', sz:isUn?'—':'junction', note:''},
+    {p:'C:/Users/Administrator/.workbuddy/skills/' + id, a:'校验', sz:'已存在', note:'hash 一致，仅刷新时间戳'},
+    {p:'~/.agents/skills/' + id, a:'不动作', sz:'—', note:'共享目录只读，不写'},
+    {p:'C:/Users/Administrator/.codex/config.toml', a:isUn?'写配置':'写配置', sz:'+2 行', note:'移除 enabled=false 的旧条目'}
+  ];
+  return `<div class="page">
+    <div class="crumb"><a data-act="back">矩阵</a><span>/</span><span>预演</span></div>
+    <h2>预演 · ${isUn?'解绑':'绑定'} ${esc(id)} ${isUn?'（回收 2 个投影）':'到 2 个工具'} <span class="anno" data-n="10" title="⑩ 预演页：'将改动' 的粒度是逐路径，是否需要再给一个 '按工具汇总' 的折叠视图？">10</span></h2>
+    <div class="sub">这一步不会写任何文件。确认后才会执行，并在执行前创建备份。</div>
+    <div class="prev-grid">
+      <div>
+        <div class="box">
+          <div class="bh"><span>将改动 5 项 · 涉及 3 个工具目录</span><span style="color:var(--faint)">共 +12 KB</span></div>
+          <div class="bd">
+            ${rows.map(r => `<div class="chgrow">
+              <span class="act">${esc(r.a)}</span>
+              <span class="p">${esc(r.p)}${r.note ? `<span style="color:var(--faint)"> · ${esc(r.note)}</span>` : ''}</span>
+              <span class="sz">${esc(r.sz)}</span>
+            </div>`).join('')}
+          </div>
+        </div>
+        <div style="height:10px"></div>
+        <div class="callout"><b>连带影响：</b>Codex 与 Pi 之外，<b>Cursor / OpenCode</b> 也会读取 <span style="font-family:var(--mono)">~/.agents/skills</span>（本次不写），若你也希望它们生效，需勾选「同时绑定到共享目录」。改动后这 2 个工具的行为会一起变化。</div>
+        <div style="height:10px"></div>
+        <div class="box">
+          <div class="bh"><span>风险</span><span class="sev warn" style="font-size:10px">含可执行脚本</span></div>
+          <div class="bd" style="font-size:11.5px;color:var(--muted)">
+            <div style="display:flex;justify-content:space-between;padding:2px 0"><span>scripts/${esc(id)}.py</span><span style="color:var(--faint)">exec · 未执行</span></div>
+            <div style="display:flex;justify-content:space-between;padding:2px 0"><span>references/*.md</span><span style="color:var(--faint)">read only</span></div>
+            <div style="margin-top:6px;color:var(--faint)">本工具从不会执行 skill 内脚本；脚本由目标工具在触发时自行调用。</div>
+          </div>
+        </div>
+      </div>
+      <div>
+        <div class="box">
+          <div class="bh">备份</div>
+          <div class="bd" style="font-size:11.5px;color:var(--muted);line-height:1.7">
+            将创建 <span style="font-family:var(--mono);font-size:10.5px">backup/2026-12-07T1429</span><br>
+            保留最近 30 份<br>
+            <span style="color:var(--faint)">可用「历史 → 检查点」回到此刻</span>
+          </div>
+        </div>
+        <div style="height:10px"></div>
+        <div class="box">
+          <div class="bh">等价命令</div>
+          <div class="bd">
+            <div class="code">skillm bind ${esc(id)} \\<br>&nbsp;&nbsp;--agent codex,pi \\<br>&nbsp;&nbsp;--mode junction
+              <button class="copy" data-copy="skillm bind ${esc(id)} --agent codex,pi --mode junction">复制</button>
+            </div>
+          </div>
+        </div>
+        <div style="height:10px"></div>
+        <div class="box">
+          <div class="bh">执行后</div>
+          <div class="bd" style="font-size:11.5px;color:var(--muted);line-height:1.8">
+            矩阵中 2 个格子变为「生效」<br>
+            自动回读校验，失败则回滚本次<br>
+            生成 1 条检查点
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="footbar">
+      <label class="check"><input type="checkbox" id="ack">我知道备份在哪，可以执行</label>
+      <span class="grow"></span>
+      <button class="btn" data-act="back">取消</button>
+      <button class="btn" data-act="safe">仅执行安全项</button>
+      <button class="btn primary" id="runBtn" disabled data-act="run">全部执行（5 项）</button>
+    </div>
+  </div>`;
+}
+
+function viewPreviewRun(s, id){
+  const done = state.previewPhase === 'done';
+  const items = [
+    {p:'~/.codex/skills/' + id, st:'ok', t:'junction 建立，可读'},
+    {p:'~/.pi/agent/skills/' + id, st:'ok', t:'junction 建立，可读'},
+    {p:'~/.workbuddy/skills/' + id, st:'skip', t:'已是最新，跳过'},
+    {p:'~/.agents/skills/' + id, st:'skip', t:'只读目标，未写入'},
+    {p:'~/.codex/config.toml', st:'ok', t:'已移除 2 条失效禁用项'}
+  ];
+  const shown = state.exec || 0;
+  return `<div class="page">
+    <div class="crumb"><a data-act="back">矩阵</a><span>/</span><span>${done ? '结果' : '执行中'}</span></div>
+    <h2>${done ? '执行完成 · 5 项中 3 项成功，2 项跳过' : '正在执行…'}</h2>
+    <div class="sub">${done ? '每一步都已回读校验；状态取自校验结果，不是操作意图。' : '请勿关闭窗口。失败会自动停止并回滚。'}</div>
+    <div class="box" style="max-width:760px">
+      <div class="bh"><span>逐项结果</span><span style="color:var(--faint)">${shown}/5</span></div>
+      <div class="bd">
+        <div class="reslist">
+          ${items.slice(0, shown).map(it => `<div class="resrow">
+            <span class="ic ${it.st}">${it.st === 'ok' ? '✓' : '–'}</span>
+            <span><span class="p">${esc(it.p)}</span><br><span style="color:var(--faint);font-size:11px">${esc(it.t)}</span></span>
+            <span class="${it.st}">${it.st === 'ok' ? '成功' : '跳过'}</span>
+          </div>`).join('')}
+        </div>
+        ${!done ? `<div style="margin-top:10px" class="prog"><i id="pbar" style="width:${shown/5*100}%"></i></div>` : ''}
+      </div>
+    </div>
+    ${done ? `<div style="max-width:760px;margin-top:12px" class="callout"><b>已创建检查点：</b>14:30 · 绑定 ${esc(id)} 到 Codex / Pi。可在「历史」中查看差异或回到执行前。</div>
+    <div style="display:flex;gap:8px;margin-top:14px">
+      <button class="btn primary" data-act="toMatrix">回到矩阵</button>
+      <button class="btn" data-act="history">查看检查点</button>
+      <button class="btn ghost" data-act="undo">撤销本次全部操作</button>
+    </div>` : ''}
+  </div>`;
+}
+
+function viewWizard(){
+  const st = state.wizard;
+  const step = (n, label) => `<div class="step ${st===n?'on':''} ${st>n?'done':''}"><span class="no">${st>n?'✓':n}</span>${label}</div>`;
+  const scan = state.scanning;
+  const body = (() => {
+    if (st === 1) return `
+      <h2>把这台机器上的 skill 收进一个库 <span class="anno" data-n="12" title="⑫ 收编向导：默认库路径与'先扫描再决定'的顺序，符合你的习惯吗？">12</span></h2>
+      <div class="sub">第一次使用建议从这里开始。全程可撤销，且不会动不属于本工具的目录。</div>
+      <div class="box" style="max-width:640px"><div class="bd">
+        <div style="font-size:11.5px;color:var(--faint);margin-bottom:4px">库目录</div>
+        <input type="text" value="D:/skillManager/library" style="width:100%;font-family:var(--mono);font-size:11.5px;padding:6px 8px;border:1px solid var(--border);border-radius:6px;background:var(--panel);color:var(--text)">
+        <div style="display:flex;gap:8px;margin-top:12px">
+          <button class="btn primary" data-act="wnext">开始扫描</button>
+          <button class="btn ghost" data-act="back">先看看矩阵</button>
+        </div>
+      </div></div>`;
+    if (st === 2) return `
+      <h2 id="scanTitle">扫描中 · 已发现 ${Math.round(scan*12)} / 12</h2>
+      <div class="sub">正在读取 3 个工具的目录，并比对内容哈希。可随时取消。</div>
+      <div class="box" style="max-width:640px"><div class="bd">
+        <div class="prog"><i id="sbar" style="width:${scan*100}%"></i></div>
+        <div style="margin-top:10px;font-family:var(--mono);font-size:10.5px;color:var(--faint)">
+          ${scan>0.2?'✓ ~/.workbuddy/skills  3 项':''}<br>
+          ${scan>0.5?'✓ ~/.codex/skills  4 项':''}<br>
+          ${scan>0.75?'✓ ~/.pi/agent/skills  2 项':''}<br>
+          ${scan>0.9?'✓ ~/.cursor/skills-cursor  内置 19 项（标记 builtin，不接管）':''}
+        </div>
+        <div style="display:flex;gap:8px;margin-top:12px">
+          <button class="btn" data-act="wnext" ${scan<1?'disabled':''}>下一步</button>
+        </div>
+      </div></div>`;
+    if (st === 3) return `
+      <h2>分类结果</h2>
+      <div class="sub">先分四类，再决定每一类怎么处理。默认动作已按最保守的方式预选。</div>
+      <div class="cards" style="grid-template-columns:repeat(2,minmax(0,1fr));max-width:720px">
+        <div class="card"><div class="lb">已知工具目录中的 skill</div><div class="num">9</div><div class="hint">可收编为投影</div></div>
+        <div class="card"><div class="lb">重复组</div><div class="num warn">3</div><div class="hint">2 组内容不同，1 组内容相同</div></div>
+        <div class="card"><div class="lb">疑似合集 / 嵌套</div><div class="num">2</div><div class="hint">含嵌套 SKILL.md，默认只读</div></div>
+        <div class="card"><div class="lb">内置 skill</div><div class="num">19</div><div class="hint">只展示，不接管</div></div>
+      </div>
+      <div style="display:flex;gap:8px;margin-top:14px">
+        <button class="btn primary" data-act="wnext">处理重复（3 组）</button>
+        <button class="btn" data-act="wnext">跳过重复，直接预演</button>
+      </div>`;
+    if (st === 4) return `
+      <h2>重复处理 · 3 组</h2>
+      <div class="sub">每组给一个建议与理由，你可以逐组改。内容不同的两组会提示差异。</div>
+      ${[
+        {n:'cangjie-skill', k:'3 份 · 内容不同', sug:'保留库内 2.5.0（最新）', ok:true},
+        {n:'prompt-lint', k:'2 份 · 内容相同', sug:'保留任一份，其余转链接', ok:true},
+        {n:'code-review', k:'2 份 · 内容不同', sug:'无法自动判断，需你选择', ok:false}
+      ].map(g => `<div class="box" style="max-width:760px;margin-bottom:8px"><div class="bd" style="display:flex;align-items:center;gap:10px">
+        <div style="flex:1"><b style="font-size:12.5px">${g.n}</b><div class="hint">${g.k} · ${g.sug}</div></div>
+        <button class="btn ${g.ok?'':'primary'}" data-act="wnext">${g.ok?'按建议':'去比较'}</button>
+      </div></div>`).join('')}
+      <div style="display:flex;gap:8px;margin-top:6px">
+        <button class="btn primary" data-act="wnext">全部按建议处理 → 预演</button>
+        <button class="btn ghost" data-act="wback">上一步</button>
+      </div>`;
+    if (st === 5) return `
+      <h2>预演 · 12 项操作</h2>
+      <div class="sub">与单次绑定走的是同一个预演页，只是条目更多。可以先看清单再决定。</div>
+      <div class="box" style="max-width:760px"><div class="bd">
+        <div class="chgrow"><span class="act">建立链接</span><span class="p">9 项 → 转为 junction</span><span class="sz">9</span></div>
+        <div class="chgrow"><span class="act">移入库</span><span class="p">3 项 · 原目录保留 .bak</span><span class="sz">3</span></div>
+        <div class="chgrow"><span class="act">跳过</span><span class="p">2 个合集 / 19 个内置</span><span class="sz">21</span></div>
+        <div class="chgrow"><span class="act">写配置</span><span class="p">~/.codex/config.toml 清理 60 条失效禁用项</span><span class="sz">1</span></div>
+      </div></div>
+      <div class="callout" style="max-width:760px;margin-top:10px"><b>备份：</b>执行前会把 4 个目录整体快照到 backup/，保留 30 份。失败即停，可整体撤销。</div>
+      <div style="display:flex;gap:8px;margin-top:12px">
+        <button class="btn primary" data-act="wrun">执行 12 项</button>
+        <button class="btn ghost" data-act="wback">返回调整</button>
+      </div>`;
+    if (st === 6) return `
+      <h2>完成 · 收编 9 项，跳过 21 项</h2>
+      <div class="sub">已在全部 3 个工具中完成回读校验。矩阵中应看到 9 行至少有一个实心格。</div>
+      <div class="box" style="max-width:760px"><div class="bd">
+        <div class="reslist">
+          <div class="resrow"><span class="ic ok">✓</span><span>WorkBuddy 3 项 → 全部可读</span><span class="ok">成功</span></div>
+          <div class="resrow"><span class="ic ok">✓</span><span>Codex 4 项 → 全部可读，配置清理完成</span><span class="ok">成功</span></div>
+          <div class="resrow"><span class="ic ok">✓</span><span>Pi 2 项 → 全部可读</span><span class="ok">成功</span></div>
+          <div class="resrow"><span class="ic skip">–</span><span>合集 2 项 / 内置 19 项 → 未接管</span><span class="skip">跳过</span></div>
+        </div>
+      </div></div>
+      <div style="display:flex;gap:8px;margin-top:12px">
+        <button class="btn primary" data-act="toMatrix">查看矩阵</button>
+        <button class="btn" data-act="export">生成体检报告</button>
+        <button class="btn ghost" data-act="undo">撤销本次全部操作</button>
+      </div>`;
+    return '';
+  })();
+  return `<div class="page">
+    <div class="steps">
+      ${step(1,'选择库')}<span class="ln"></span>${step(2,'扫描')}<span class="ln"></span>${step(3,'分类')}<span class="ln"></span>${step(4,'重复')}<span class="ln"></span>${step(5,'预演')}<span class="ln"></span>${step(6,'完成')}
+      <span style="margin-left:auto"><button class="btn ghost" data-act="back">退出向导</button></span>
+    </div>
+    ${body}
+  </div>`;
+}
+
+function viewHistory(){
+  return `<div class="page">
+    <h2>检查点 <span class="anno" data-n="11" title="⑪ 这里用「检查点 + 差异」替代「撤销上一步」，你更习惯哪种？">11</span></h2>
+    <div class="sub">没有「撤销上一步」：文件系统操作不可靠撤销。任何一次写操作都会留下一个可回到的检查点。</div>
+    <div class="hist">
+      ${CHECKPOINTS.map((c,i) => `<div class="hrow">
+        <div class="top">
+          <span class="when">${esc(c.when)}</span>
+          <span class="op">${esc(c.op)}</span>
+          <span class="grow"></span>
+          <button class="btn ghost" data-diff="${i}">${state.diffOpen===i?'收起差异':'查看差异'}</button>
+          <button class="btn" data-act="restore">回到此处</button>
+        </div>
+        <div class="hint" style="margin-top:3px">${esc(c.detail)}</div>
+        ${state.diffOpen===i ? `<div class="dwrap"><div class="diff">~/.codex/skills/code-review
+<span class="del">- junction  →  (不存在)</span>
+<span class="add">+ copy      ←  库内 1.4.0</span>
+<span class="add">+ 校验通过  14:12:07</span>
+
+~/.codex/config.toml
+<span class="del">- [[skills.config]] path="…/code-review/SKILL.md" enabled=false</span></div></div>` : ''}
+      </div>`).join('')}
+    </div>
+  </div>`;
+}
+
+function viewSettings(){
+  return `<div class="page">
+    <h2>设置</h2>
+    <div class="sub">只放「影响全局行为」的开关；单个 skill 的事在矩阵里做。</div>
+    <div class="setgrid">
+      <div class="lbl">库目录</div><div><input type="text" value="D:/skillManager/library"></div>
+      <div class="lbl">默认部署方式</div>
+      <div class="radios">
+        <label><input type="radio" name="mode" checked> junction（推荐）</label>
+        <label><input type="radio" name="mode"> copy + 自动同步</label>
+      </div>
+      <div class="lbl">备份保留</div><div style="color:var(--muted)">30 份</div>
+      <div class="lbl">启用的工具</div>
+      <div class="agents">
+        <span class="agent on">WorkBuddy</span><span class="agent on">Codex</span><span class="agent on">Pi</span>
+        <span class="agent">Claude Code</span><span class="agent">Cursor</span><span class="agent">OpenCode</span><span class="agent">Trae CN</span>
+      </div>
+      <div class="lbl">共享目录</div>
+      <div class="radios"><label><input type="checkbox" checked> 同时绑定到 ~/.agents/skills</label></div>
+      <div class="lbl">主题</div><div class="radios"><label><input type="radio" name="th" checked> 跟随系统</label><label><input type="radio" name="th">浅色</label><label><input type="radio" name="th">深色</label></div>
+    </div>
+    <div class="callout" style="max-width:640px;margin-top:18px">本原型不含设置项的持久化；仅用于确认「哪些设置值得出现在首层」。</div>
+  </div>`;
+}
+
+function bindPage(){
+  $$('[data-f]').forEach(el => el.onclick = () => { state.filter = el.dataset.f; renderMatrix(); });
+  $$('.mrow').forEach(el => el.onclick = e => {
+    if (e.target.closest('.cell')) return;
+    state.selected = el.dataset.row; renderMatrix();
+  });
+  $$('.cell').forEach(el => el.onclick = e => {
+    e.stopPropagation();
+    const [sid, aid] = el.dataset.cell.split('|');
+    const s = skill(sid); state.selected = sid;
+    const st = s.bind[aid];
+    if (st === 'half' || st === 'err') { renderMatrix(); toast('已打开原因卡片'); return; }
+    openMenu(el, sid, aid, st);
+  });
+  $$('[data-act]').forEach(el => el.onclick = () => act(el.dataset.act, el.dataset));
+  $$('[data-diff]').forEach(el => el.onclick = () => {
+    const i = Number(el.dataset.diff);
+    state.diffOpen = state.diffOpen === i ? null : i;
+    render();
+  });
+  $$('[data-fix]').forEach(el => el.onclick = () => {
+    toast('按照「' + el.dataset.fix + '」进入预演（原型）');
+    state.pending = {skill: state.selected};
+    go('preview');
+  });
+  $$('.copy').forEach(el => el.onclick = () => {
+    const t = el.dataset.copy;
+    if (navigator.clipboard) navigator.clipboard.writeText(t).catch(()=>{});
+    toast('已复制命令');
+  });
+  const ack = $('#ack'), runBtn = $('#runBtn');
+  if (ack && runBtn) ack.onchange = () => { runBtn.disabled = !ack.checked; };
+  const q = $('#q');
+  if (q) q.oninput = () => { state.q = q.value; if (state.page !== 'matrix') go('matrix'); else renderMatrix(); };
+}
+
+function openMenu(el, sid, aid, st){
+  closeMenu();
+  const box = document.createElement('div');
+  box.className = 'menu';
+  const label = agentLabel(aid);
+  const items = st === 'on'
+    ? [['解绑（走预演）','unbind'],['改部署方式…','mode'],['查看详情','detail']]
+    : st === 'off'
+      ? [['启用','enable'],['查看详情','detail']]
+      : st === 'na'
+        ? [['该工具不支持此作用域','none-disabled']]
+        : [['绑定到 ' + label + '（预演）','bind'],['查看详情','detail']];
+  box.innerHTML = `<div class="mh">${esc(sid)} · ${esc(label)}</div>` +
+    items.map(([t, a]) => `<button data-m="${a}">${esc(t)}</button>`).join('') +
+    `<div class="sep"></div><button data-m="why">为什么是这样？</button>`;
+  document.body.appendChild(box);
+  const r = el.getBoundingClientRect();
+  box.style.left = Math.min(window.innerWidth - 170, r.left - 60) + 'px';
+  box.style.top = (r.bottom + 4) + 'px';
+  box.querySelectorAll('[data-m]').forEach(b => b.onclick = () => {
+    const m = b.dataset.m; closeMenu();
+    if (m === 'bind' || m === 'unbind' || m === 'mode' || m === 'enable') {
+      state.pending = {skill: sid, agent: aid, act: m};
+      state.previewPhase = 'plan';
+      go('preview');
+    } else if (m === 'why' || m === 'detail') { renderMatrix(); }
+    else toast(m === 'none-disabled' ? '该工具不支持这个作用域（如 Pi 没有全局目录）' : '该工具没有单点禁用机制');
+  });
+  setTimeout(() => document.addEventListener('click', closeMenu, {once:true}), 0);
+}
+function closeMenu(){ const m = $('.menu'); if (m) m.remove(); }
+
+function renderMatrix(){
+  if (state.page !== 'matrix') return;
+  const rows = $('#mrows');
+  if (rows) rows.innerHTML = filtered().map(rowHtml).join('');
+  const dr = $('.drawer');
+  if (dr) dr.outerHTML = drawerHtml();
+  $$('.fitem').forEach(el => { if (el.dataset.f) el.classList.toggle('on', el.dataset.f === state.filter); });
+  bindPage();
+}
+
+function act(a, data){
+  if (a === 'back') { go('matrix'); return; }
+  if (a === 'toMatrix') { state.previewPhase='plan'; go('matrix'); return; }
+  if (a === 'history') { go('history'); return; }
+  if (a === 'export') { toast('已导出 audit-2026-12-07.md（原型未落盘）'); return; }
+  if (a === 'undo') { toast('已回到执行前检查点（原型）'); go('history'); return; }
+  if (a === 'preview') { state.pending = {skill: data.skill || state.selected}; state.previewPhase='plan'; go('preview'); return; }
+  if (a === 'run') {
+    state.previewPhase = 'run'; state.exec = 0; render();
+    const timer = setInterval(() => {
+      state.exec++;
+      if (state.exec >= 5) { clearInterval(timer); state.previewPhase='done'; render(); return; }
+      render();
+    }, 460);
+    return;
+  }
+  if (a === 'safe') { toast('仅执行安全项：3 项（原型）'); return; }
+  if (a === 'wizard') { state.wizard = 1; go('wizard'); return; }
+  if (a === 'wnext') {
+    if (state.wizard === 2 && state.scanning < 1) return;
+    if (state.wizard >= 6) { go('matrix'); return; }
+    state.wizard++;
+    go('wizard');
+    if (state.wizard === 2) startWizardScan();
+    return;
+  }
+  if (a === 'wback') { state.wizard = Math.max(1, state.wizard-1); go('wizard'); return; }
+  if (a === 'wrun') { state.wizard = 6; toast('已创建检查点（原型）'); go('wizard'); return; }
+  if (a === 'close-drawer') { state.selected = null; renderMatrix(); return; }
+  if (a === 'restore') { toast('将回到该检查点（原型未执行）'); return; }
+}
+
+function startWizardScan(){
+  if (state.scanTimer) clearInterval(state.scanTimer);
+  state.scanning = 0;
+  const bar0 = $('#sbar'); if (bar0) bar0.style.width = '0%';
+  state.scanTimer = setInterval(() => {
+    if (state.page !== 'wizard' || state.wizard !== 2) return;
+    state.scanning = Math.min(1, state.scanning + 0.16);
+    const bar = $('#sbar'); if (bar) bar.style.width = (state.scanning*100) + '%';
+    const h = $('#scanTitle');
+    if (h) h.textContent = '扫描中 · 已发现 ' + Math.round(state.scanning*12) + ' / 12';
+    if (state.scanning >= 1) {
+      const btn = $('[data-act="wnext"]');
+      if (btn) btn.disabled = false;
+      clearInterval(state.scanTimer);
+    }
+  }, 260);
+}
+
+function init(){
+  const hp = location.hash.replace('#','');
+  const pages = ['doctor','matrix','history','settings','preview','wizard'];
+  if (pages.includes(hp)) {
+    state.page = hp;
+    if (hp === 'preview') state.pending = {skill:'code-review', agent:'cx', act:'bind'};
+  }
+  if (hp === 'anno') { state.page = 'matrix'; state.anno = true; }
+  if (hp === 'wizard2') { state.page = 'wizard'; state.wizard = 2; }
+  document.body.classList.toggle('annotate', state.anno);
+  $('#annoToggle').classList.toggle('on', state.anno);
+  $('#annoToggle').onclick = () => {
+    state.anno = !state.anno;
+    document.body.classList.toggle('annotate', state.anno);
+    $('#annoToggle').classList.toggle('on', state.anno);
+  };
+  render();
+  document.addEventListener('keydown', e => {
+    if (e.key === '/' && document.activeElement !== $('#q')) { e.preventDefault(); $('#q').focus(); }
+    if (e.key === 'Escape') { closeMenu(); }
+  });
+}
+const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
+document.addEventListener('DOMContentLoaded', init);
+</script>
+</body>
+</html>

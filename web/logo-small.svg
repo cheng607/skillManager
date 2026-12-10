@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="100" height="100" role="img" aria-label="skillm">
+  <title>skillm</title>
+  <!-- 小尺寸图标板：板 + 简版（两本在架 + 一本倾出）。≤48px 用这个，完整版在该尺寸下缝会糊。 -->
+  <rect x="0" y="0" width="100" height="100" rx="21" fill="#F4F1EA"/><g transform="translate(50 50) scale(0.66) translate(-50 -50)"><rect x="12.6031" y="26.0323" width="20" height="54" rx="1.5" fill="#16171A"/>
+  <rect x="37.6031" y="18.0323" width="12" height="62" rx="1.5" fill="#16171A"/>
+  <rect x="57.6031" y="22.0323" width="16" height="58" rx="1.5" fill="#E23D1B" transform="rotate(14 65.6031 80.0323)"/></g>
+</svg>

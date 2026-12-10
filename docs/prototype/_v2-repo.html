@@ -1,0 +1,1097 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>skillm · 本地 skill 仓库</title>
+<style>
+:root{
+  --bg:#F4F4F1;
+  --panel:#FFFFFF;
+  --soft:#FAFAF7;
+  --ink:#191A19;
+  --ink-2:#5C605C;
+  --ink-3:#8E928C;
+  --line:#E7E6E0;
+  --line-2:#D8D7D0;
+  --accent:#1F5F4A;
+  --accent-2:#2E7A5E;
+  --accent-soft:#E9F1EC;
+  --accent-line:#C6DACE;
+  --ok:#2E7D57;
+  --warn:#A9711B;
+  --warn-soft:#FBF3E4;
+  --err:#A8453B;
+  --err-soft:#FBEDEA;
+  --mono:ui-monospace,"Cascadia Code","SF Mono",Consolas,monospace;
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+  --r:10px;
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{
+  margin:0;font:13px/1.5 var(--sans);color:var(--ink);background:var(--bg);
+  -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;
+}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+input,select{font:inherit;color:inherit}
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-thumb{background:#D6D5CE;border-radius:10px;border:3px solid transparent;background-clip:content-box}
+::-webkit-scrollbar-thumb:hover{background:#BFBEB7;border:3px solid transparent;background-clip:content-box}
+::-webkit-scrollbar-track{background:transparent}
+
+#app{display:flex;flex-direction:column;height:100vh;min-width:1080px}
+
+/* ---------- topbar ---------- */
+.top{
+  height:52px;flex:none;display:flex;align-items:center;gap:12px;
+  padding:0 14px;background:var(--panel);border-bottom:1px solid var(--line);
+}
+.brand{display:flex;align-items:center;gap:9px;padding-right:4px}
+.mark{
+  width:24px;height:24px;border-radius:7px;background:var(--accent);
+  display:flex;align-items:center;justify-content:center;flex:none;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.14);
+}
+.brand b{font-size:13.5px;letter-spacing:-.01em}
+.brand span{font-size:11px;color:var(--ink-3);margin-left:-3px}
+.divv{width:1px;height:20px;background:var(--line);flex:none}
+
+.repochip{
+  display:flex;align-items:center;gap:7px;height:28px;padding:0 9px;border-radius:7px;
+  border:1px solid var(--line);background:var(--soft);font-size:11.5px;color:var(--ink-2);
+}
+.repochip .p{font-family:var(--mono);font-size:11px;color:var(--ink-2)}
+.repochip .v{font-family:var(--mono);font-size:10.5px;color:var(--ink-3);padding-left:6px;border-left:1px solid var(--line)}
+
+.search{
+  flex:1;max-width:400px;position:relative;display:flex;align-items:center;
+}
+.search svg{position:absolute;left:9px;color:var(--ink-3);pointer-events:none}
+.search input{
+  width:100%;height:30px;border-radius:8px;border:1px solid transparent;background:#F2F2EE;
+  padding:0 46px 0 29px;outline:none;transition:.14s;font-size:12.5px;
+}
+.search input::placeholder{color:var(--ink-3)}
+.search input:focus{background:var(--panel);border-color:var(--accent-line);box-shadow:0 0 0 3px var(--accent-soft)}
+.search kbd{
+  position:absolute;right:8px;font-family:var(--mono);font-size:10px;color:var(--ink-3);
+  border:1px solid var(--line);border-radius:4px;padding:1px 4px;background:var(--panel);
+}
+.spacer{flex:1}
+
+.syncdot{display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--ink-2);padding-right:2px}
+.spill{width:6px;height:6px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 3px rgba(46,125,87,.12)}
+.spill.warn{background:var(--warn);box-shadow:0 0 0 3px rgba(169,113,27,.13)}
+.syncdot .t{font-family:var(--mono);font-size:11px;color:var(--ink-3)}
+
+.iconbtn{
+  width:28px;height:28px;border-radius:7px;display:flex;align-items:center;justify-content:center;
+  color:var(--ink-2);transition:.14s;
+}
+.iconbtn:hover{background:#F1F1ED;color:var(--ink)}
+.iconbtn.on{background:var(--accent-soft);color:var(--accent)}
+
+/* ---------- layout ---------- */
+.app{display:flex;flex:1;min-height:0;position:relative}
+.app.drawer-open .main{padding-right:416px}
+
+.side{
+  width:234px;flex:none;background:var(--panel);border-right:1px solid var(--line);
+  display:flex;flex-direction:column;overflow-y:auto;padding:12px 10px 8px;
+}
+.repocard{
+  border:1px solid var(--line);background:var(--soft);border-radius:9px;padding:10px 11px;
+  margin:0 2px 12px;
+}
+.repocard .n{font-size:12.5px;font-weight:600;letter-spacing:-.01em;display:flex;align-items:center;gap:6px;position:relative}
+.repocard .n i{width:6px;height:6px;border-radius:2px;background:var(--accent);display:block}
+.repocard .p{font-family:var(--mono);font-size:10.5px;color:var(--ink-3);margin-top:4px}
+.repocard .s{font-size:10.5px;color:var(--ink-3);margin-top:6px;display:flex;gap:8px}
+.repocard .s em{font-style:normal;color:var(--ink-2)}
+
+.h5{
+  font-size:10px;font-weight:600;letter-spacing:.09em;color:var(--ink-3);
+  padding:0 9px;margin:14px 0 5px;text-transform:uppercase;display:flex;justify-content:space-between;align-items:center;position:relative;
+}
+.h5 button{font-size:10px;color:var(--ink-3);letter-spacing:0}
+.h5 button:hover{color:var(--accent)}
+
+.nav{display:flex;flex-direction:column;gap:1px}
+.navitem{
+  height:29px;border-radius:7px;display:flex;align-items:center;gap:8px;padding:0 9px;
+  font-size:12.5px;color:var(--ink-2);transition:.12s;width:100%;text-align:left;
+}
+.navitem:hover{background:#F3F3EF;color:var(--ink)}
+.navitem.on{background:var(--accent-soft);color:var(--accent);font-weight:600}
+.navitem .c{margin-left:auto;font-family:var(--mono);font-size:10.5px;color:var(--ink-3)}
+.navitem.on .c{color:var(--accent-2)}
+.navitem .dot{width:6px;height:6px;border-radius:50%;flex:none}
+.navitem .ico{width:14px;height:14px;color:currentColor;opacity:.8;flex:none}
+
+.sfoot{margin-top:auto;padding:12px 9px 4px;border-top:1px solid var(--line);margin-left:2px;margin-right:2px}
+.bar{height:3px;border-radius:3px;background:#EBEBE6;overflow:hidden;margin:6px 0 5px}
+.bar i{display:block;height:100%;background:var(--accent-line);border-radius:3px}
+
+.main{flex:1;min-width:0;overflow-y:auto;padding:20px 26px 48px;position:relative}
+.fade{animation:fade .18s ease both}
+@keyframes fade{from{opacity:0;transform:translateY(3px)}to{opacity:1;transform:none}}
+
+/* ---------- page head ---------- */
+.phead{display:flex;align-items:flex-start;gap:16px;margin-bottom:16px}
+.phead h1{font-size:21px;font-weight:600;letter-spacing:-.025em;margin:0;line-height:1.3;position:relative}
+.phead .sub{font-size:12px;color:var(--ink-3);margin-top:4px;display:flex;align-items:center;gap:7px}
+.phead .sub .sep{width:3px;height:3px;border-radius:50%;background:var(--line-2)}
+.pactions{margin-left:auto;display:flex;gap:8px;align-items:center;flex:none}
+
+.btn{
+  height:30px;border-radius:7px;padding:0 11px;display:inline-flex;align-items:center;gap:6px;
+  font-size:12px;font-weight:500;transition:.14s;white-space:nowrap;border:1px solid var(--line);
+  background:var(--panel);color:var(--ink);
+}
+.btn:hover{border-color:var(--line-2);background:#FCFCFA}
+.btn.pri{background:var(--accent);border-color:var(--accent);color:#fff;box-shadow:0 1px 2px rgba(31,95,74,.22)}
+.btn.pri:hover{background:#1A5240;border-color:#1A5240}
+.btn.ghost{border-color:transparent;background:transparent;color:var(--ink-2)}
+.btn.ghost:hover{background:#EFEFEA;color:var(--ink)}
+.btn.sm{height:26px;font-size:11.5px;padding:0 9px;border-radius:6px}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+
+/* notice */
+.notice{
+  display:flex;align-items:center;gap:9px;padding:9px 12px;border-radius:9px;
+  border:1px solid #EADCC2;background:var(--warn-soft);font-size:12px;color:#6B4A13;margin-bottom:14px;
+}
+.notice b{font-weight:600}
+.notice .r{margin-left:auto;display:flex;gap:6px}
+
+/* toolbar */
+.tbar{display:flex;align-items:center;gap:10px;margin-bottom:12px}
+.tbar .cnt{font-size:11.5px;color:var(--ink-3)}
+.tbar .cnt b{color:var(--ink);font-weight:600;font-family:var(--mono);font-size:12px}
+.tbar .right{margin-left:auto;display:flex;align-items:center;gap:8px}
+.seg{display:flex;background:#EFEFEA;border-radius:7px;padding:2px;gap:1px}
+.seg button{
+  height:24px;padding:0 9px;border-radius:5px;font-size:11.5px;color:var(--ink-2);
+  display:flex;align-items:center;gap:5px;transition:.12s;
+}
+.seg button.on{background:var(--panel);color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.07);font-weight:500}
+.sel{
+  height:28px;border-radius:7px;border:1px solid var(--line);background:var(--panel);
+  padding:0 6px;font-size:11.5px;color:var(--ink-2);outline:none;cursor:pointer;
+}
+
+/* ---------- skill grid ---------- */
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(272px,1fr));gap:12px}
+.card{
+  background:var(--panel);border:1px solid var(--line);border-radius:11px;padding:13px 14px 11px;
+  cursor:pointer;transition:transform .15s ease,border-color .15s,box-shadow .15s;
+  display:flex;flex-direction:column;gap:9px;position:relative;text-align:left;width:100%;
+}
+.card:hover{border-color:var(--line-2);box-shadow:0 3px 12px rgba(22,26,22,.05);transform:translateY(-1px)}
+.card.sel{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.chead{display:flex;align-items:flex-start;gap:9px}
+.tile{
+  width:32px;height:32px;border-radius:8px;flex:none;display:flex;align-items:center;justify-content:center;
+  font-weight:700;font-size:13px;letter-spacing:-.01em;
+}
+.chead .tt{min-width:0;flex:1}
+.chead .nm{font-size:12.5px;font-weight:600;letter-spacing:-.01em;display:flex;align-items:center;gap:6px;line-height:1.35}
+.chead .nm .ver{font-family:var(--mono);font-size:10px;font-weight:400;color:var(--ink-3);background:#F3F3EE;padding:1px 4px;border-radius:3px}
+.chead .ti{font-size:11.5px;color:var(--ink-2);margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cdesc{
+  font-size:11.5px;color:var(--ink-2);line-height:1.6;margin:0;
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:36px;
+}
+.tags{display:flex;gap:5px;flex-wrap:wrap}
+.tag{
+  font-size:10.5px;color:var(--ink-2);background:#F5F5F1;border:1px solid #EDEDE7;
+  padding:1px 6px;border-radius:5px;line-height:1.5;
+}
+.cfoot{
+  display:flex;align-items:center;gap:6px;font-size:10.5px;color:var(--ink-3);
+  border-top:1px solid #F0F0EB;padding-top:8px;margin-top:1px;
+}
+.cfoot .use{display:flex;align-items:center;gap:5px;color:var(--ink-2)}
+.cfoot .use i{width:5px;height:5px;border-radius:50%;background:var(--accent-2)}
+.cfoot .use.none{color:var(--ink-3)}
+.cfoot .use.none i{background:var(--line-2)}
+.cfoot .time{margin-left:auto;font-variant-numeric:tabular-nums}
+.stale{color:var(--warn);display:flex;align-items:center;gap:4px}
+
+/* list view */
+.rows{border:1px solid var(--line);border-radius:11px;background:var(--panel);overflow:hidden}
+.row{
+  display:grid;grid-template-columns:30px 1.15fr 1.6fr .8fr 92px 66px;gap:12px;align-items:center;
+  padding:9px 14px;border-bottom:1px solid #F0F0EB;cursor:pointer;transition:.12s;width:100%;text-align:left;
+}
+.row:last-child{border-bottom:0}
+.row:hover{background:#FCFCFA}
+.row.sel{background:var(--accent-soft)}
+.row .nm{font-size:12.5px;font-weight:600;letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row .ds{font-size:11.5px;color:var(--ink-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row .tg{display:flex;gap:4px;overflow:hidden}
+.row .tm{font-size:10.5px;color:var(--ink-3);text-align:right;font-variant-numeric:tabular-nums}
+.rowhead{
+  display:grid;grid-template-columns:30px 1.15fr 1.6fr .8fr 92px 66px;gap:12px;padding:0 14px;
+  height:28px;align-items:center;font-size:10px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-3);
+  border-bottom:1px solid var(--line);background:var(--soft);border-radius:11px 11px 0 0;
+}
+.mini{font-size:10.5px;color:var(--ink-3);font-family:var(--mono)}
+
+/* ---------- tools page ---------- */
+.toolbox{border:1px solid var(--line);border-radius:12px;background:var(--panel);overflow:hidden}
+.toolbox + .toolbox{margin-top:14px}
+.toolrow{
+  display:grid;grid-template-columns:30px 1.1fr 1.5fr 78px 66px 108px 62px;gap:12px;align-items:center;
+  padding:11px 15px;border-bottom:1px solid #F0F0EB;
+}
+.toolrow:last-child{border-bottom:0}
+.toolrow:hover{background:#FCFCFA}
+.toolrow .tn{font-size:12.5px;font-weight:600;display:flex;align-items:center;gap:7px}
+.toolrow .tp{font-family:var(--mono);font-size:10.5px;color:var(--ink-3)}
+.toolrow .mode{font-size:11px;color:var(--ink-2)}
+.state{display:inline-flex;align-items:center;gap:5px;font-size:11px;padding:2px 7px;border-radius:20px;white-space:nowrap}
+.mb{display:inline-block;font-size:10.5px;padding:1px 6px;border-radius:5px;background:#F3F3EE;color:var(--ink-2);border:1px solid #EBEBE5}
+.mb.warn{background:var(--warn-soft);color:#7A5316;border-color:#EBD9B8}
+.mb.off{color:var(--ink-3);background:#F6F6F2}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:11px;margin-bottom:14px}
+.stat{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:11px 13px}
+.stat .k{font-size:10px;letter-spacing:.07em;text-transform:uppercase;color:var(--ink-3);font-weight:600}
+.stat .v{font-size:18px;font-weight:600;letter-spacing:-.02em;margin-top:3px;line-height:1.2}
+.stat .n{font-size:10.5px;color:var(--ink-3);margin-top:3px;line-height:1.5}
+.stat.alt{border-style:dashed;background:transparent}
+.state i{width:5px;height:5px;border-radius:50%;flex:none}
+.st-ok{background:#EAF3EE;color:#24614A}
+.st-ok i{background:#2E7D57}
+.st-warn{background:var(--warn-soft);color:#7A5316}
+.st-warn i{background:var(--warn)}
+.st-off{background:#F2F2ED;color:var(--ink-3)}
+.st-off i{background:var(--line-2)}
+.toolhead{
+  display:grid;grid-template-columns:30px 1.1fr 1.5fr 78px 66px 108px 62px;gap:12px;
+  padding:0 15px;height:29px;align-items:center;font-size:10px;letter-spacing:.06em;text-transform:uppercase;
+  color:var(--ink-3);background:var(--soft);border-bottom:1px solid var(--line);
+}
+
+/* switch */
+.sw{width:32px;height:18px;border-radius:20px;background:#D9D9D2;position:relative;transition:.16s;flex:none}
+.sw i{position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:#fff;transition:.16s;box-shadow:0 1px 2px rgba(0,0,0,.18)}
+.sw.on{background:var(--accent)}
+.sw.on i{left:16px}
+
+/* ---------- import ---------- */
+.opts{display:grid;grid-template-columns:repeat(4,1fr);gap:11px;margin-bottom:20px}
+.opt{
+  background:var(--panel);border:1px solid var(--line);border-radius:11px;padding:13px;text-align:left;
+  transition:.15s;display:flex;flex-direction:column;gap:7px;min-height:112px;position:relative;
+}
+.opt:hover{border-color:var(--accent-line);box-shadow:0 3px 12px rgba(22,26,22,.05)}
+.opt .oi{width:28px;height:28px;border-radius:7px;background:#F3F3EE;display:flex;align-items:center;justify-content:center;color:var(--ink-2)}
+.opt b{font-size:12.5px;font-weight:600}
+.opt p{margin:0;font-size:11px;color:var(--ink-3);line-height:1.55}
+.opt .arrow{position:absolute;right:11px;top:12px;color:var(--line-2)}
+
+.scanbox{border:1px solid var(--line);border-radius:12px;background:var(--panel);overflow:hidden}
+.scanhead{
+  padding:12px 15px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px;background:var(--soft);
+}
+.scanhead b{font-size:12.5px}
+.scanrow{
+  display:grid;grid-template-columns:16px 1fr 96px 84px 74px;gap:12px;align-items:center;
+  padding:9px 15px;border-bottom:1px solid #F2F2ED;font-size:12px;
+}
+.scanrow:last-child{border-bottom:0}
+.chk{width:14px;height:14px;border-radius:4px;border:1px solid var(--line-2);display:flex;align-items:center;justify-content:center;flex:none;background:var(--panel)}
+.chk.on{background:var(--accent);border-color:var(--accent);color:#fff}
+.scanrow .s-name{font-weight:500;display:flex;align-items:center;gap:7px}
+.scanrow .s-path{font-family:var(--mono);font-size:10.5px;color:var(--ink-3);margin-top:1px}
+
+/* ---------- sync ---------- */
+.syncwrap{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:16px;align-items:start}
+.syncgroup{border:1px solid var(--line);border-radius:11px;background:var(--panel);margin-bottom:10px;overflow:hidden}
+.sghead{display:flex;align-items:center;gap:10px;padding:10px 13px;background:var(--soft);border-bottom:1px solid #F0F0EB}
+.sghead b{font-size:12px;font-weight:600}
+.sghead .cnt2{font-size:10.5px;color:var(--ink-3);font-family:var(--mono)}
+.sgbody{padding:4px 0}
+.sgrow{
+  display:grid;grid-template-columns:16px 74px minmax(0,1fr) 54px;gap:10px;align-items:center;
+  padding:5px 13px;font-size:11.5px;
+}
+.act{font-size:10px;font-weight:600;padding:1px 5px;border-radius:4px;text-align:center;letter-spacing:.02em}
+.act.add{background:var(--accent-soft);color:var(--accent)}
+.act.up{background:var(--warn-soft);color:#7A5316}
+.act.rm{background:var(--err-soft);color:var(--err)}
+.act.same{background:#F2F2ED;color:var(--ink-3)}
+.sgrow .pp{font-family:var(--mono);font-size:10.5px;color:var(--ink-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sgrow .sz{font-family:var(--mono);font-size:10px;color:var(--ink-3);text-align:right}
+
+.sidecard{border:1px solid var(--line);border-radius:11px;background:var(--panel);padding:14px}
+.kv{display:flex;justify-content:space-between;font-size:11.5px;padding:5px 0;color:var(--ink-2)}
+.kv b{font-weight:600;color:var(--ink);font-family:var(--mono);font-size:11px}
+.hr{height:1px;background:#F0F0EB;margin:8px 0}
+.minititle{font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-3);font-weight:600;margin-bottom:8px}
+
+.footbar{
+  display:flex;align-items:center;gap:10px;padding:11px 26px;border-top:1px solid var(--line);
+  background:var(--panel);margin:auto -26px -48px;flex:none;
+}
+.syncpage{display:flex;flex-direction:column;min-height:calc(100vh - 136px)}
+
+/* ---------- drawer ---------- */
+.drawer{
+  position:absolute;top:0;right:0;bottom:0;width:392px;background:var(--panel);
+  border-left:1px solid var(--line);box-shadow:-10px 0 34px rgba(20,22,20,.06);
+  display:flex;flex-direction:column;z-index:30;transform:translateX(100%);
+  transition:transform .2s cubic-bezier(.32,.72,.35,1);
+}
+.drawer.open{transform:none}
+.dhead{padding:14px 16px 0;border-bottom:1px solid var(--line)}
+.dtop{display:flex;align-items:flex-start;gap:10px;margin-bottom:12px}
+.dtop .tile{width:36px;height:36px;font-size:14px;border-radius:9px}
+.dtop h2{margin:0;font-size:14px;font-weight:600;letter-spacing:-.01em}
+.dtop .id{font-family:var(--mono);font-size:10.5px;color:var(--ink-3);margin-top:2px}
+.dclose{margin-left:auto}
+.dtabs{display:flex;gap:2px}
+.dtab{
+  height:30px;padding:0 9px;font-size:11.5px;color:var(--ink-2);border-bottom:2px solid transparent;
+  display:flex;align-items:center;gap:5px;margin-bottom:-1px;
+}
+.dtab.on{color:var(--accent);border-bottom-color:var(--accent);font-weight:600}
+.dbody{flex:1;overflow-y:auto;padding:14px 16px 20px}
+.dfoot{padding:10px 16px;border-top:1px solid var(--line);display:flex;gap:8px;background:var(--soft)}
+.dfoot .btn{flex:1;justify-content:center}
+
+.sect2{margin-bottom:16px}
+.sect2 .lb{font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-3);font-weight:600;margin-bottom:6px}
+.sect2 p{margin:0;font-size:12px;color:var(--ink-2);line-height:1.65}
+.meta{display:grid;grid-template-columns:1fr 1fr;gap:7px 10px;font-size:11.5px}
+.meta .m{display:flex;justify-content:space-between;gap:6px;color:var(--ink-3);padding:3px 0;border-bottom:1px dashed #EFEFE9}
+.meta .m b{color:var(--ink-2);font-weight:500;font-family:var(--mono);font-size:10.5px}
+.uselist{display:flex;flex-direction:column;gap:1px}
+.userow{display:flex;align-items:center;gap:8px;padding:6px 0;font-size:11.5px}
+.userow .tn2{flex:1;color:var(--ink-2)}
+.userow .mono{max-width:168px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:right}
+.filelist{display:flex;flex-direction:column;gap:0}
+.frow{display:flex;align-items:center;gap:7px;padding:6px 0;border-bottom:1px solid #F2F2ED;font-size:11.5px}
+.frow .fn{font-family:var(--mono);font-size:11px;color:var(--ink-2);flex:1}
+.frow .fs{font-family:var(--mono);font-size:10px;color:var(--ink-3)}
+.frow.head .fn{color:var(--ink);font-weight:600;font-family:var(--sans);font-size:11.5px}
+.vrow{position:relative;padding:0 0 14px 14px;border-left:1px solid var(--line-2);margin-left:3px}
+.vrow:last-child{border-left-color:transparent;padding-bottom:0}
+.vrow::before{content:"";position:absolute;left:-3.5px;top:4px;width:6px;height:6px;border-radius:50%;background:var(--line-2)}
+.vrow.cur::before{background:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.vrow .vv{font-family:var(--mono);font-size:11px;font-weight:600}
+.vrow .vd{font-size:11px;color:var(--ink-3);margin-top:2px}
+.vrow .vn{font-size:11px;color:var(--ink-2);margin-top:3px}
+
+/* pins */
+.pin{
+  display:none;position:absolute;z-index:40;width:16px;height:16px;border-radius:50%;
+  background:#C0392B;color:#fff;font-size:9.5px;font-weight:700;align-items:center;justify-content:center;
+  cursor:help;box-shadow:0 1px 3px rgba(0,0,0,.25);font-family:var(--mono);line-height:1;
+}
+body.annotate .pin{display:flex}
+body.annotate .pin::after{
+  content:"";position:absolute;inset:-3px;border-radius:50%;border:1px solid rgba(192,57,43,.35);
+  animation:ping 1.8s ease-out infinite;
+}
+@keyframes ping{0%{transform:scale(1);opacity:.9}70%{transform:scale(1.5);opacity:0}100%{opacity:0}}
+
+.empty{padding:60px 0;text-align:center;color:var(--ink-3);font-size:12.5px}
+.mono{font-family:var(--mono)}
+</style>
+</head>
+<body>
+<div id="app">
+  <header class="top">
+    <div class="brand">
+      <div class="mark">
+        <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="#fff" stroke-width="1.7" stroke-linecap="round">
+          <path d="M2 4.5h8M2 8h12M2 11.5h6"/>
+        </svg>
+      </div>
+      <b>skillm</b><span>仓库</span>
+    </div>
+    <div class="divv"></div>
+    <div class="repochip">
+      <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2 4.5A2 2 0 014 2.5h4l2 2h4a1 1 0 011 1v6a1 1 0 01-1 1H4a2 2 0 01-2-2z"/></svg>
+      <span class="p">D:/skills</span>
+      <span class="v">v1.4.2</span>
+    </div>
+    <div class="search">
+      <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="7" cy="7" r="4.2"/><path d="M10.2 10.2L14 14"/></svg>
+      <input id="q" placeholder="搜索 skill、标签或说明">
+      <kbd>/</kbd>
+    </div>
+    <div class="spacer"></div>
+    <div class="syncdot" id="syncState">
+      <span class="spill"></span>已同步<span class="t">14:38</span>
+    </div>
+    <div class="divv"></div>
+    <button class="iconbtn" id="annoBtn" title="评审标记">
+      <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 2.5h10v8.5l-3 3H3z"/><path d="M10 14v-3h3"/></svg>
+    </button>
+    <button class="iconbtn" title="仓库设置">
+      <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8" r="2.1"/><path d="M8 1.6v1.6M8 12.8v1.6M14.4 8h-1.6M3.2 8H1.6M12.5 3.5l-1.1 1.1M4.6 11.4l-1.1 1.1M12.5 12.5l-1.1-1.1M4.6 4.6L3.5 3.5"/></svg>
+    </button>
+  </header>
+
+  <div class="app">
+    <aside class="side" id="side"></aside>
+    <main class="main" id="main"></main>
+    <aside class="drawer" id="drawer"></aside>
+  </div>
+</div>
+
+<script>
+/* ============================================================
+   skillm 原型 v2 — 仓库优先
+   ============================================================ */
+const $  = (s,r=document)=>r.querySelector(s);
+const $$ = (s,r=document)=>Array.from(r.querySelectorAll(s));
+const esc = s => String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+const DATA = [
+  {id:'doc-writer', title:'长文写作与结构化改写', desc:'按目标读者重排结构，输出可直接发布的长文档，保留原有事实与语气。', ver:'1.3.0', col:'写作与文档', tags:['写作','中文','长文'], tools:['workbuddy','codex','pi'], upd:'2 天前', size:'128 KB', src:'git'},
+  {id:'web-research', title:'多源检索与交叉验证', desc:'跨来源检索同一事实并标注冲突点，产出带引用编号的结论页。', ver:'2.0.1', col:'研究检索', tags:['研究','检索','引用'], tools:['workbuddy','codex','pi','cursor'], upd:'1 小时前', size:'96 KB', src:'git', fresh:true},
+  {id:'sheet-agent', title:'表格读取、清洗与透视', desc:'读取 xlsx/csv，按列语义做清洗与透视，保留公式可追溯性。', ver:'0.9.2', col:'数据与表格', tags:['数据','Excel','清洗'], tools:['workbuddy','codex'], upd:'5 天前', size:'214 KB', src:'local', upstream:'0.9.6'},
+  {id:'slide-deck', title:'演示文稿结构与版式生成', desc:'从大纲生成分页结构与版式，统一字号层级与留白节奏。', ver:'2.1.0', col:'写作与文档', tags:['演示','版式'], tools:['workbuddy','codex','pi'], upd:'昨天', size:'302 KB', src:'git'},
+  {id:'commit-craft', title:'生成符合团队的提交信息', desc:'读取暂存区 diff，按约定式提交规范生成标题与正文，拆分过大的提交。', ver:'1.1.0', col:'工程效率', tags:['工程','git'], tools:['codex','pi'], upd:'3 天前', size:'34 KB', src:'git'},
+  {id:'pdf-digest', title:'PDF 解析与要点抽取', desc:'定位章节结构，抽取要点与表格，标注页码便于回查原文。', ver:'1.0.4', col:'写作与文档', tags:['文档','PDF'], tools:['workbuddy'], upd:'2 周前', size:'156 KB', src:'zip'},
+  {id:'design-review', title:'界面走查清单与问题定位', desc:'按视觉、层级、间距、无障碍四组清单走查截图，输出可执行修改项。', ver:'0.4.0', col:'工程效率', tags:['设计','走查'], tools:['workbuddy','cursor'], upd:'6 天前', size:'78 KB', src:'local'},
+  {id:'api-mock', title:'从 OpenAPI 生成 mock 服务', desc:'解析 schema 生成带示例值的本地 mock，覆盖错误分支与边界。', ver:'0.6.1', col:'工程效率', tags:['工程','API'], tools:['codex'], upd:'4 天前', size:'88 KB', src:'git'},
+  {id:'meeting-notes', title:'会议录音转纪要与待办', desc:'区分发言人，抽取决议与待办，按负责人归并成表格。', ver:'1.0.0', col:'写作与文档', tags:['会议','中文'], tools:['workbuddy','codex','pi'], upd:'今天', size:'41 KB', src:'zip', fresh:true},
+  {id:'sql-optimizer', title:'SQL 改写与执行计划解读', desc:'识别全表扫描与隐式转换，给出等价改写与索引建议。', ver:'1.2.0', col:'数据与表格', tags:['数据','SQL'], tools:['codex'], upd:'1 周前', size:'62 KB', src:'git'},
+  {id:'log-triage', title:'日志聚类与故障定位', desc:'按异常模式聚类日志，定位首个失败点并给出复现路径。', ver:'1.0.2', col:'工程效率', tags:['运维','日志'], tools:['pi'], upd:'3 周前', size:'54 KB', src:'local'},
+  {id:'i18n-sync', title:'多语言文案对齐与缺失检查', desc:'比对各语言 key 覆盖与占位符一致性，输出缺失清单。', ver:'0.2.0', col:'数据与表格', tags:['国际化','文案'], tools:[], upd:'今天', size:'29 KB', src:'new', fresh:true}
+];
+
+const TOOLS = [
+  {id:'workbuddy', name:'WorkBuddy', path:'~/.workbuddy/skills', mode:'链接', n:9, state:'ok', sync:'14:38'},
+  {id:'codex',     name:'Codex CLI', path:'~/.codex/skills',    mode:'链接', n:7, state:'ok', sync:'14:38'},
+  {id:'pi',        name:'Pi',        path:'~/.pi/agent/skills', mode:'复制', n:5, state:'warn', sync:'—', note:'1 项待同步'},
+  {id:'cursor',    name:'Cursor',    path:'~/.cursor/skills',   mode:'只读', n:4, state:'ok', sync:'14:38'},
+  {id:'claude',    name:'Claude Code',path:'~/.claude/skills',  mode:'未连接', n:0, state:'off', sync:'—'}
+];
+
+const COLS = [
+  {name:'写作与文档', color:'#8A6FA8'},
+  {name:'数据与表格', color:'#3E7C8C'},
+  {name:'工程效率',   color:'#B07A3C'},
+  {name:'研究检索',   color:'#5B7FA8'}
+];
+
+const state = {
+  page:'library', view:'grid', sort:'recent', sel:null, tab:'over',
+  q:'', col:null, flag:null, anno:false, drawer:false
+};
+
+/* ---------- helpers ---------- */
+function tint(s){
+  let h=0; for(let i=0;i<s.length;i++) h=(h*31+s.charCodeAt(i))%360;
+  return {bg:`hsl(${h} 30% 93%)`, fg:`hsl(${h} 32% 34%)`};
+}
+function toolName(id){ const t=TOOLS.find(x=>x.id===id); return t?t.name:id; }
+function colColor(n){ const c=COLS.find(x=>x.name===n); return c?c.color:'#8E928C'; }
+function filtered(){
+  let a=DATA.slice();
+  if(state.q){
+    const q=state.q.toLowerCase();
+    a=a.filter(s=>(s.id+s.title+s.desc+s.tags.join('')+s.col).toLowerCase().includes(q));
+  }
+  if(state.col) a=a.filter(s=>s.col===state.col);
+  if(state.flag==='stale') a=a.filter(s=>s.upstream);
+  if(state.flag==='unused') a=a.filter(s=>s.tools.length===0);
+  if(state.flag==='bound') a=a.filter(s=>s.tools.length>0);
+  if(state.flag==='fresh') a=a.filter(s=>s.fresh);
+  if(state.sort==='name') a.sort((x,y)=>x.id.localeCompare(y.id));
+  if(state.sort==='tools') a.sort((x,y)=>y.tools.length-x.tools.length);
+  return a;
+}
+
+/* ---------- sidebar ---------- */
+function renderSide(){
+  const c = {
+    all: DATA.length,
+    stale: DATA.filter(s=>s.upstream).length,
+    unused: DATA.filter(s=>s.tools.length===0).length,
+    fresh: DATA.filter(s=>s.fresh).length,
+    bound: DATA.filter(s=>s.tools.length>0).length
+  };
+  const nv=(page,label,count,flag,ico)=>`
+    <button class="navitem ${state.page===page&&state.flag===flag?'on':''}" data-page="${page}" data-flag="${flag||''}">
+      ${ico||''}<span>${label}</span><span class="c">${count}</span></button>`;
+
+  $('#side').innerHTML = `
+    <div class="repocard">
+      <div class="n"><i></i>我的 skill 仓库<span class="pin" style="right:-6px;top:-8px">1</span></div>
+      <div class="p">D:/skills</div>
+      <div class="s"><em>${DATA.length} 个</em><span>1.3 MB</span><span>git 已跟踪</span></div>
+    </div>
+
+    <div class="h5">仓库</div>
+    <div class="nav">
+      ${nv('library','全部 skill',c.all,'',`<svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2.2" y="2.2" width="5" height="5" rx="1"/><rect x="8.8" y="2.2" width="5" height="5" rx="1"/><rect x="2.2" y="8.8" width="5" height="5" rx="1"/><rect x="8.8" y="8.8" width="5" height="5" rx="1"/></svg>`)}
+      ${nv('library','已接入工具',c.bound,'bound',`<svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M6.5 9.5a3 3 0 004.2 0l2-2a3 3 0 10-4.2-4.2l-1 1"/><path d="M9.5 6.5a3 3 0 00-4.2 0l-2 2a3 3 0 104.2 4.2l1-1"/></svg>`)}
+      ${nv('library','还没给任何工具',c.unused,'unused',`<svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8" r="5.8"/><path d="M5.5 8h5"/></svg>`)}
+      ${nv('library','上游有更新',c.stale,'stale',`<svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M13 8a5 5 0 11-1.6-3.7"/><path d="M13 2.5V5h-2.5"/></svg>`)}
+      ${nv('library','最近加入',c.fresh,'fresh',`<svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8" r="5.8"/><path d="M8 4.6V8l2.4 1.6"/></svg>`)}
+    </div>
+
+    <div class="h5"><span class="pin" style="left:-7px;top:-1px">3</span>集合<span><button>+</button></span></div>
+    <div class="nav">
+      ${COLS.map(c2=>`
+        <button class="navitem ${state.col===c2.name?'on':''}" data-col="${c2.name}">
+          <span class="dot" style="background:${c2.color}"></span>
+          <span>${c2.name}</span>
+          <span class="c">${DATA.filter(s=>s.col===c2.name).length}</span>
+        </button>`).join('')}
+    </div>
+
+    <div class="h5"><span class="pin" style="left:-7px;top:-1px">4</span>工具<span><button data-page="tools">管理</button></span></div>
+    <div class="nav">
+      ${TOOLS.filter(t=>t.state!=='off').map(t=>`
+        <button class="navitem" data-page="tools">
+          <span class="dot" style="background:${t.state==='warn'?'var(--warn)':'var(--accent-line)'}"></span>
+          <span>${t.name}</span>
+          <span class="c">${t.n}</span>
+        </button>`).join('')}
+    </div>
+
+    <div class="sfoot">
+      <div class="minititle" style="margin:0 0 2px">本地仓库</div>
+      <div class="bar"><i style="width:13%"></i></div>
+      <div style="font-size:10.5px;color:var(--ink-3);display:flex;justify-content:space-between">
+        <span>1.3 MB 内容 · 0.6 MB 副本</span><span class="mono">链接部署</span>
+      </div>
+    </div>`;
+}
+
+/* ---------- library ---------- */
+function cardHTML(s){
+  const t=tint(s.id);
+  const stale = s.upstream ? `<span class="stale"><svg width="9" height="9" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 12.5V4M4.5 7.5L8 4l3.5 3.5"/></svg>上游 ${s.upstream}</span>` : '';
+  return `
+  <button class="card ${state.sel===s.id?'sel':''}" data-skill="${s.id}">
+    <div class="chead">
+      <div class="tile" style="background:${t.bg};color:${t.fg}">${s.id[0].toUpperCase()}</div>
+      <div class="tt">
+        <div class="nm">${esc(s.id)} <span class="ver">${s.ver}</span></div>
+        <div class="ti">${esc(s.title)}</div>
+      </div>
+    </div>
+    <p class="cdesc">${esc(s.desc)}</p>
+    <div class="tags">${s.tags.map(x=>`<span class="tag">${esc(x)}</span>`).join('')}</div>
+    <div class="cfoot">
+      <span class="use ${s.tools.length?'':'none'}"><i></i>${s.tools.length?s.tools.length+' 个工具在读':'只在仓库里'}</span>
+      <span class="time">${stale||s.upd}</span>
+    </div>
+  </button>`;
+}
+function rowHTML(s){
+  const t=tint(s.id);
+  return `
+  <button class="row ${state.sel===s.id?'sel':''}" data-skill="${s.id}">
+    <div class="tile" style="width:26px;height:26px;font-size:11px;border-radius:6px;background:${t.bg};color:${t.fg}">${s.id[0].toUpperCase()}</div>
+    <span class="nm">${esc(s.id)}</span>
+    <span class="ds">${esc(s.title)}</span>
+    <span class="tg">${s.tags.slice(0,2).map(x=>`<span class="tag">${esc(x)}</span>`).join('')}</span>
+    <span class="mini">${s.tools.length?s.tools.length+' 工具':'—'}</span>
+    <span class="tm">${s.upd}</span>
+  </button>`;
+}
+
+function viewLibrary(){
+  const list=filtered();
+  const staleN=DATA.filter(s=>s.upstream).length;
+  const unusedN=DATA.filter(s=>s.tools.length===0).length;
+  const title = state.col ? state.col
+    : state.flag==='stale' ? '上游有更新'
+    : state.flag==='unused' ? '还没给任何工具用'
+    : state.flag==='fresh' ? '最近加入'
+    : state.flag==='bound' ? '已接入工具'
+    : '仓库';
+  const sub = state.col||state.flag
+    ? `<button class="btn ghost sm" data-clear="1">← 返回全部</button>`
+    : `<span>${DATA.length} 个 skill</span><span class="sep"></span><span>last sync 14:38</span>`;
+
+  return `
+  <div class="phead">
+    <div>
+      <h1>${title}<span class="pin" style="right:-14px;top:2px">2</span></h1>
+      <div class="sub">${sub}</div>
+    </div>
+    <div class="pactions">
+      <button class="btn" data-page="import">
+        <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M8 2.6v7.2M4.8 6.6L8 9.8l3.2-3.2M2.8 12.2v1.4h10.4v-1.4"/></svg>
+        导入 skill
+      </button>
+      <button class="btn pri" data-page="sync">
+        <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M13.2 8a5.2 5.2 0 11-1.7-3.9"/><path d="M13.2 2.4v3.1h-3.1"/></svg>
+        同步到工具
+      </button>
+    </div>
+  </div>
+
+  ${(staleN||unusedN)?`<div class="notice">
+    <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="8" cy="8" r="6"/><path d="M8 4.8v3.6M8 11h.01"/></svg>
+    <span>${staleN?`<b>${staleN} 个</b> skill 上游有新版本` : ''}${staleN&&unusedN?' · ':''}${unusedN?`<b>${unusedN} 个</b>只存在仓库里，还没给任何工具用`:''}</span>
+    <span class="r">
+      ${staleN?'<button class="btn sm" data-act="upgrade">更新到最新</button>':''}
+      ${unusedN?'<button class="btn sm" data-act="bindunused">选择工具</button>':''}
+    </span>
+  </div>`:''}
+
+  <div class="tbar">
+    <span class="cnt"><b>${list.length}</b> 个结果</span>
+    <span style="font-size:11.5px;color:var(--ink-3)">
+      ${state.q?`· 匹配 “${esc(state.q)}”`:''}
+    </span>
+    <div class="right">
+      <select class="sel" id="sortSel">
+        <option value="recent" ${state.sort==='recent'?'selected':''}>按最近更新</option>
+        <option value="name" ${state.sort==='name'?'selected':''}>按名称</option>
+        <option value="tools" ${state.sort==='tools'?'selected':''}>按使用工具数</option>
+      </select>
+      <div class="seg">
+        <button class="${state.view==='grid'?'on':''}" data-view="grid">
+          <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="2.5" y="2.5" width="4.4" height="4.4" rx="1"/><rect x="9.1" y="2.5" width="4.4" height="4.4" rx="1"/><rect x="2.5" y="9.1" width="4.4" height="4.4" rx="1"/><rect x="9.1" y="9.1" width="4.4" height="4.4" rx="1"/></svg>卡片
+        </button>
+        <button class="${state.view==='list'?'on':''}" data-view="list">
+          <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M2.5 4h11M2.5 8h11M2.5 12h11"/></svg>列表
+        </button>
+      </div>
+    </div>
+  </div>
+
+  ${list.length===0?`<div class="empty">没有匹配的 skill。换个关键词，或 <button class="btn sm" data-clear="1">清除筛选</button></div>`
+    : state.view==='grid'
+      ? `<div class="grid">${list.map(cardHTML).join('')}</div>`
+      : `<div class="rowhead"><span></span><span>名称</span><span>说明</span><span>标签</span><span>使用</span><span>更新</span></div>
+         <div class="rows">${list.map(rowHTML).join('')}</div>`}
+  `;
+}
+
+/* ---------- tools ---------- */
+function viewTools(){
+  return `
+  <div class="phead">
+    <div>
+      <h1>工具<span class="pin" style="right:-14px;top:2px">5</span></h1>
+      <div class="sub">工具直接读仓库，不在各自目录里另存一份</div>
+    </div>
+    <div class="pactions">
+      <button class="btn" data-act="scan">扫描新工具</button>
+      <button class="btn pri" data-page="sync">同步变更</button>
+    </div>
+  </div>
+
+  <div class="stats">
+    <div class="stat">
+      <div class="k">仓库内容</div>
+      <div class="v">1.3 MB</div>
+      <div class="n">12 个 skill，只有这一份</div>
+    </div>
+    <div class="stat">
+      <div class="k">投影开销</div>
+      <div class="v">0.6 MB</div>
+      <div class="n">20 条链接 0 字节 · 5 份副本 610 KB</div>
+    </div>
+    <div class="stat alt">
+      <div class="k">假如各存一份</div>
+      <div class="v" style="color:var(--ink-3)">6.5 MB</div>
+      <div class="n">5 个工具 × 12 个 skill，改一次要同步五次</div>
+    </div>
+  </div>
+
+  <div class="sidecard" style="display:flex;align-items:center;gap:12px;margin-bottom:14px">
+    <div class="sw on" data-act="toggleauto"><i></i></div>
+    <div style="flex:1">
+      <div style="font-size:12.5px;font-weight:600">仓库变化后自动同步</div>
+      <div style="font-size:11px;color:var(--ink-3);margin-top:2px">改仓库即生效，不需要往各工具目录复制；链接指向仓库，改一处全部跟着变</div>
+    </div>
+    <span class="state st-ok"><i></i>运行中</span>
+  </div>
+
+  <div class="toolbox">
+    <div class="toolhead"><span></span><span>工具</span><span>目录</span><span>方式</span><span>skill</span><span>状态</span><span></span></div>
+    ${TOOLS.map(t=>`
+      <div class="toolrow">
+        <div class="tile" style="width:26px;height:26px;font-size:11px;border-radius:6px;background:#F3F3EE;color:var(--ink-2)">${t.name[0]}</div>
+        <div class="tn">${t.name}</div>
+        <div class="tp">${t.path}</div>
+        <div class="mode">${t.mode==='复制'?'<span class="mb warn">复制</span>':t.mode==='链接'?'<span class="mb">链接</span>':'<span class="mb off">'+t.mode+'</span>'}</div>
+        <div class="mini">${t.n||'—'}</div>
+        <div>${t.state==='ok'?`<span class="state st-ok"><i></i>已同步</span>`
+              :t.state==='warn'?`<span class="state st-warn"><i></i>${t.note||'待同步'}</span>`
+              :`<span class="state st-off"><i></i>未连接</span>`}</div>
+        <div>${t.state==='ok'?'<button class="btn ghost sm">打开</button>':'<button class="btn sm">连接</button>'}</div>
+      </div>`).join('')}
+  </div>
+
+  <div style="display:flex;gap:8px;align-items:flex-start;margin-top:14px;font-size:11.5px;color:var(--ink-3);line-height:1.7">
+    <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" style="margin-top:2px;flex:none"><circle cx="8" cy="8" r="6"/><path d="M8 7.4v3.4M8 5.4h.01"/></svg>
+    <div>只有 <b style="color:var(--ink-2)">Pi</b> 需要副本：它不跟随目录链接，所以那 5 个 skill 在它自己的目录里各存一份（610 KB）。其余 4 个工具全部是链接，内容只在仓库里存在一份。<br>
+    另有 <b style="color:var(--ink-2)">cursor / opencode</b> 会顺带读取共享目录 <span class="mono">~/.agents/skills</span>，它们不计入上方列表。</div>
+  </div>`;
+}
+
+/* ---------- import ---------- */
+function viewImport(){
+  const rows=[
+    {n:'doc-writer', from:'workbuddy', p:'~/.workbuddy/skills/doc-writer', act:'已在仓库', st:'same'},
+    {n:'sheet-agent', from:'workbuddy', p:'~/.workbuddy/skills/sheet-agent', act:'版本更新', st:'up'},
+    {n:'commit-craft', from:'codex', p:'~/.codex/skills/commit-craft', act:'已在仓库', st:'same'},
+    {n:'log-triage', from:'pi', p:'~/.pi/agent/skills/log-triage', act:'只在工具里', st:'new'},
+    {n:'design-review', from:'cursor', p:'~/.cursor/skills/design-review', act:'内容不同', st:'diff'},
+    {n:'api-mock', from:'codex', p:'~/.codex/skills/api-mock', act:'已在仓库', st:'same'}
+  ];
+  const actMap={same:['已一致','same'],up:['待更新','up'],new:['待收编','add'],diff:['有冲突','rm']};
+  return `
+  <div class="phead">
+    <div>
+      <h1>导入<span class="pin" style="right:-14px;top:2px">6</span></h1>
+      <div class="sub">安装 = 放进仓库。之后哪个工具要用，只是从仓库取</div>
+    </div>
+  </div>
+
+  <div class="opts">
+    <button class="opt" data-act="fromgit">
+      <span class="arrow"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M6 4l4 4-4 4"/></svg></span>
+      <div class="oi"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8" r="2"/><path d="M8 2v4M8 10v4M2 8h4M10 8h4"/></svg></div>
+      <b>从 Git 仓库</b><p>粘贴 URL，选择分支与子目录；后续可一键拉取上游更新</p>
+    </button>
+    <button class="opt" data-act="fromfile">
+      <span class="arrow"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M6 4l4 4-4 4"/></svg></span>
+      <div class="oi"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2 4.5A1.5 1.5 0 013.5 3h3l1.5 1.5h5A1.5 1.5 0 0114.5 6v6A1.5 1.5 0 0113 13.5H3.5A1.5 1.5 0 012 12z"/></svg></div>
+      <b>文件夹或 zip</b><p>拖进来即可，自动识别 SKILL.md 与资源目录</p>
+    </button>
+    <button class="opt" data-act="fromtool" style="border-color:var(--accent-line)">
+      <span class="arrow"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M6 4l4 4-4 4"/></svg></span>
+      <div class="oi" style="background:var(--accent-soft);color:var(--accent)"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M13 8a5 5 0 11-1.6-3.7"/><path d="M13 2.5V5h-2.5"/></svg></div>
+      <b>从已装的工具收编</b><p>把散在各工具目录里的 skill 一次性搬进仓库，合并重复项</p>
+    </button>
+    <button class="opt" data-act="new">
+      <span class="arrow"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M6 4l4 4-4 4"/></svg></span>
+      <div class="oi"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M8 3v10M3 8h10"/></svg></div>
+      <b>手工新建</b><p>写一个 SKILL.md，仓库负责目录结构与校验</p>
+    </button>
+  </div>
+
+  <div class="scanbox">
+    <div class="scanhead">
+      <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="var(--accent)" stroke-width="1.6"><path d="M13 8a5 5 0 11-1.6-3.7"/><path d="M13 2.5V5h-2.5"/></svg>
+      <b>扫描结果 · 3 个工具目录</b>
+      <span class="mini" style="margin-left:auto">发现 14 个 · 去重后 12 个</span>
+    </div>
+    ${rows.map(r=>`
+      <div class="scanrow">
+        <span class="chk ${r.st!=='same'?'on':''}">${r.st!=='same'?'<svg width="9" height="9" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.8"><path d="M3.5 8.5l3 3 6-6.5"/></svg>':''}</span>
+        <div>
+          <div class="s-name">${r.n}<span class="tag">${r.from}</span></div>
+          <div class="s-path">${r.p}</div>
+        </div>
+        <div><span class="state ${r.st==='same'?'st-off':r.st==='diff'?'st-warn':'st-ok'}"><i></i>${actMap[r.st][0]}</span></div>
+        <div class="mini">${r.st==='diff'?'保留两份':r.st==='same'?'跳过':'并入'}</div>
+        <div><button class="btn ghost sm">查看</button></div>
+      </div>`).join('')}
+    <div style="padding:11px 15px;display:flex;align-items:center;gap:10px;background:var(--soft);border-top:1px solid var(--line)">
+      <span style="font-size:11.5px;color:var(--ink-3)">收编后，工具目录会改为指向仓库的链接，以后不再各自维护</span>
+      <div style="margin-left:auto;display:flex;gap:8px">
+        <button class="btn sm" data-act="cancel">取消</button>
+        <button class="btn pri sm" data-page="sync">收编 3 个到仓库</button>
+      </div>
+    </div>
+  </div>`;
+}
+
+/* ---------- sync ---------- */
+function viewSync(){
+  const groups=[
+    {tool:'workbuddy', path:'~/.workbuddy/skills', rows:[
+      {a:'add', p:'doc-writer/scripts/render.py', s:'12 KB'},
+      {a:'up',  p:'sheet-agent/SKILL.md', s:'+41 −12'},
+      {a:'same',p:'web-research/', s:'—'}
+    ]},
+    {tool:'codex', path:'~/.codex/skills', rows:[
+      {a:'add', p:'meeting-notes/', s:'41 KB'},
+      {a:'add', p:'logging/triage/SKILL.md', s:'8 KB'},
+      {a:'up',  p:'sheet-agent/SKILL.md', s:'+41 −12'}
+    ]},
+    {tool:'pi', path:'~/.pi/agent/skills', rows:[
+      {a:'add', p:'meeting-notes/', s:'41 KB'},
+      {a:'add', p:'i18n-sync/', s:'29 KB'},
+      {a:'rm',  p:'log-triage/（旧副本）', s:'−54 KB'}
+    ]}
+  ];
+  const amap={add:['+ 新增','add'],up:['~ 更新','up'],rm:['− 移除','rm'],same:['= 一致','same']};
+  return `
+  <div class="phead">
+    <div>
+      <h1>同步预演<span class="pin" style="right:-14px;top:2px">7</span></h1>
+      <div class="sub">仓库 → 3 个工具 · 逐路径可核对，确认后才写盘</div>
+    </div>
+    <div class="pactions">
+      <button class="btn" data-act="cancel">取消</button>
+    </div>
+  </div>
+
+  <div class="syncpage">
+  <div class="syncwrap">
+    <div>
+      ${groups.map(g=>`
+        <div class="syncgroup">
+          <div class="sghead">
+            <span class="chk on"><svg width="9" height="9" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.8"><path d="M3.5 8.5l3 3 6-6.5"/></svg></span>
+            <b>${toolName(g.tool)}</b>
+            <span class="mono" style="font-size:10.5px;color:var(--ink-3)">${g.path}</span>
+            <span class="cnt2" style="margin-left:auto">${g.rows.length} 项</span>
+          </div>
+          <div class="sgbody">
+            ${g.rows.map(r=>`
+              <div class="sgrow">
+                <span class="chk ${r.a==='same'?'':'on'}">${r.a==='same'?'':'<svg width="9" height="9" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.8"><path d="M3.5 8.5l3 3 6-6.5"/></svg>'}</span>
+                <span class="act ${amap[r.a][1]}">${amap[r.a][0]}</span>
+                <span class="pp">${r.p}</span>
+                <span class="sz">${r.s}</span>
+              </div>`).join('')}
+          </div>
+        </div>`).join('')}
+
+      <div style="display:flex;align-items:center;gap:9px;padding:10px 13px;border:1px dashed var(--line-2);border-radius:10px;font-size:11.5px;color:var(--ink-3)">
+        <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M8 4.6V8l2.2 1.4"/><circle cx="8" cy="8" r="5.6"/></svg>
+        <span>执行前自动创建检查点 <span class="mono" style="color:var(--ink-2)">cp-1441</span>，之后可整体回到这一刻</span>
+        <button class="btn ghost sm" style="margin-left:auto" data-act="checkpoint">检查点</button>
+      </div>
+    </div>
+
+    <div>
+      <div class="sidecard" style="margin-bottom:10px">
+        <div class="minititle">本次结果</div>
+        <div class="kv"><span>新增</span><b style="color:var(--accent)">5</b></div>
+        <div class="kv"><span>更新</span><b style="color:var(--warn)">2</b></div>
+        <div class="kv"><span>移除</span><b style="color:var(--err)">1</b></div>
+        <div class="hr"></div>
+        <div class="kv"><span>写入目录</span><b>3 个</b></div>
+        <div class="kv"><span>预计耗时</span><b>1.8s</b></div>
+        <div class="kv"><span>需空间</span><b>+152 KB</b></div>
+      </div>
+
+      <div class="sidecard" style="margin-bottom:10px">
+        <div class="minititle">风险与备份</div>
+        <div style="font-size:11.5px;color:var(--ink-2);line-height:1.65">
+          <b style="color:var(--warn)">1 处覆盖：</b>Pi 的 <span class="mono">log-triage</span> 副本比你库里的版本新 2 天，移除前会先存入备份。<br>
+          备份位置：<span class="mono" style="font-size:10.5px">D:/skills/.backup/2026-12-07-1441/</span>
+        </div>
+        <div class="hr"></div>
+        <div style="display:flex;align-items:flex-start;gap:8px;font-size:11.5px;color:var(--ink-2)">
+          <span class="chk on" style="margin-top:2px"><svg width="9" height="9" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.8"><path d="M3.5 8.5l3 3 6-6.5"/></svg></span>
+          我知道备份在哪，可以覆盖
+        </div>
+      </div>
+
+      <div class="sidecard">
+        <div class="minititle">等价命令</div>
+        <div class="mono" style="font-size:10.5px;color:var(--ink-2);background:#F6F6F2;border:1px solid var(--line);border-radius:7px;padding:8px 9px;line-height:1.7">
+          skillm sync --tools workbuddy,codex,pi --dry-run
+        </div>
+        <button class="btn ghost sm" style="margin-top:8px;width:100%;justify-content:center" data-act="copy">复制命令</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="footbar">
+    <span style="font-size:11.5px;color:var(--ink-3)">未勾选的条目不写入；写盘后会回读校验哈希</span>
+    <div style="margin-left:auto;display:flex;gap:8px">
+      <button class="btn" data-act="cancel">先不执行</button>
+      <button class="btn pri" data-act="apply">执行同步</button>
+    </div>
+  </div>
+  </div>`;
+}
+
+/* ---------- drawer ---------- */
+function viewDrawer(){
+  const s=DATA.find(x=>x.id===state.sel);
+  if(!s) return '';
+  const t=tint(s.id);
+  const tabs=[['over','概览'],['files','文件'],['ver','版本'],['usage','使用']];
+  let body='';
+  if(state.tab==='over') body=`
+    <div class="sect2"><div class="lb">说明</div><p>${esc(s.desc)}</p></div>
+    <div class="sect2"><div class="lb">标签与集合</div>
+      <div class="tags" style="margin-bottom:6px">${s.tags.map(x=>`<span class="tag">${esc(x)}</span>`).join('')}</div>
+      <div style="font-size:11.5px;color:var(--ink-3)">集合 · <span style="color:${colColor(s.col)}">${s.col}</span></div>
+    </div>
+    <div class="sect2"><div class="lb">元数据</div>
+      <div class="meta">
+        <div class="m"><span>版本</span><b>${s.ver}</b></div>
+        <div class="m"><span>大小</span><b>${s.size}</b></div>
+        <div class="m"><span>来源</span><b>${{git:'git',local:'本地',zip:'zip',new:'新建'}[s.src]}</b></div>
+        <div class="m"><span>更新</span><b>${s.upd}</b></div>
+      </div>
+      <div class="mono" style="font-size:10px;color:var(--ink-3);margin-top:7px;word-break:break-all">sha256 · 7f3a9c…4e21</div>
+    </div>
+    <div class="sect2" style="margin-bottom:0"><div class="lb">谁在用</div>
+      <div class="uselist">
+        ${s.tools.length?s.tools.map(tid=>`<div class="userow">
+          <span class="state st-ok"><i></i>生效</span>
+          <span class="tn2">${toolName(tid)}</span>
+          <span class="mono" style="font-size:10px;color:var(--ink-3)">${TOOLS.find(x=>x.id===tid)?TOOLS.find(x=>x.id===tid).path:''}</span>
+        </div>`).join(''):`<div style="font-size:11.5px;color:var(--ink-3)">没有任何工具在用。它只存在于仓库里，随时可以取用。</div>`}
+      </div>
+    </div>`;
+  if(state.tab==='files') body=`
+    <div class="filelist">
+      <div class="frow head"><span class="fn">SKILL.md</span><span class="fs">4.1 KB</span></div>
+      <div class="frow"><span class="fn">scripts/render.py</span><span class="fs">12 KB</span></div>
+      <div class="frow"><span class="fn">scripts/fetch.py</span><span class="fs">6 KB</span></div>
+      <div class="frow"><span class="fn">references/style.md</span><span class="fs">9 KB</span></div>
+      <div class="frow"><span class="fn">assets/template.docx</span><span class="fs">96 KB</span></div>
+    </div>
+    <div style="margin-top:12px;font-size:11px;color:var(--ink-3);line-height:1.7">
+      文件是仓库里的唯一副本，工具目录里的是它的链接或受管副本。
+    </div>`;
+  if(state.tab==='ver') body=`
+    <div class="vrow cur"><div class="vv">${s.ver} <span class="tag" style="margin-left:4px">当前</span></div>
+      <div class="vd">今天 11:20 · 你</div><div class="vn">调整了输出结构，补充 2 个示例</div></div>
+    <div class="vrow"><div class="vv">1.3.0</div><div class="vd">12-01 · 上游</div><div class="vn">合并上游：新增脚本参数</div></div>
+    <div class="vrow"><div class="vv">1.2.1</div><div class="vd">11-24 · 你</div><div class="vn">修正中文标点处理</div></div>`;
+  if(state.tab==='usage') body=`
+    <div style="font-size:11.5px;color:var(--ink-2);line-height:1.7;margin-bottom:12px">
+      一个仓库，多处取用。任何工具目录都是仓库的投影，改仓库即全局生效。
+    </div>
+    ${TOOLS.map(t=>`
+      <div class="userow" style="border-bottom:1px solid #F2F2ED;padding:8px 0">
+        <span class="state ${s.tools.includes(t.id)?'st-ok':t.state==='off'?'st-off':'st-off'}"><i></i>${s.tools.includes(t.id)?'生效':'未绑定'}</span>
+        <span class="tn2">${t.name}</span>
+        <span class="mono" style="font-size:10px;color:var(--ink-3)">${t.path}</span>
+        <button class="btn ghost sm">${s.tools.includes(t.id)?'解绑':'绑定'}</button>
+      </div>`).join('')}`;
+
+  return `
+    <div class="dhead">
+      <div class="dtop">
+        <div class="tile" style="background:${t.bg};color:${t.fg}">${s.id[0].toUpperCase()}</div>
+        <div style="min-width:0">
+          <h2>${esc(s.title)}</h2>
+          <div class="id">${s.id} · v${s.ver}</div>
+        </div>
+        <button class="iconbtn dclose" data-act="closedrawer">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 4l8 8M12 4l-8 8"/></svg>
+        </button>
+      </div>
+      <div class="dtabs">
+        ${tabs.map(([k,l])=>`<button class="dtab ${state.tab===k?'on':''}" data-tab="${k}">${l}</button>`).join('')}
+      </div>
+    </div>
+    <div class="dbody">${body}</div>
+    <div class="dfoot">
+      <button class="btn pri" data-page="sync">同步到工具</button>
+      <button class="btn">编辑 SKILL.md</button>
+    </div>`;
+}
+
+/* ---------- render ---------- */
+function render(){
+  renderSide();
+  const main=$('#main');
+  main.className='main';
+  if(state.page==='library') main.innerHTML=viewLibrary();
+  else if(state.page==='tools') main.innerHTML=viewTools();
+  else if(state.page==='import') main.innerHTML=viewImport();
+  else if(state.page==='sync') main.innerHTML=viewSync();
+
+  const d=$('#drawer');
+  d.className='drawer'+(state.drawer&&state.sel?' open':'');
+  d.innerHTML = state.drawer&&state.sel ? viewDrawer() : '';
+  document.body.classList.toggle('annotate',state.anno);
+  $('.app').classList.toggle('drawer-open', !!(state.drawer&&state.sel));
+  $('#annoBtn').classList.toggle('on',state.anno);
+  $('#syncState').innerHTML = state.page==='sync'
+    ? '<span class="spill warn"></span>待确认<span class="t">3 个工具</span>'
+    : '<span class="spill"></span>已同步<span class="t">14:38</span>';
+}
+
+/* ---------- events ---------- */
+function go(page){
+  state.page=page;
+  if(page!=='library'){ state.flag=null; }
+  render();
+  $('#main').scrollTop=0;
+}
+
+document.addEventListener('click', e=>{
+  const el=e.target.closest('[data-skill],[data-page],[data-flag],[data-col],[data-view],[data-tab],[data-act],[data-clear]');
+  if(!el) return;
+
+  if(el.dataset.skill){
+    state.sel=el.dataset.skill; state.drawer=true; state.tab='over'; render(); return;
+  }
+  if(el.dataset.clear){
+    state.flag=null; state.col=null; state.q=''; $('#q').value=''; render(); return;
+  }
+  if(el.dataset.col){
+    state.col = state.col===el.dataset.col?null:el.dataset.col;
+    state.flag=null; state.page='library'; render(); return;
+  }
+  if(el.dataset.flag!==undefined && el.dataset.page){
+    state.page='library';
+    state.flag = el.dataset.flag||null;
+    state.col=null; render(); return;
+  }
+  if(el.dataset.page){ go(el.dataset.page); return; }
+  if(el.dataset.view){ state.view=el.dataset.view; render(); return; }
+  if(el.dataset.tab){ state.tab=el.dataset.tab; render(); return; }
+
+  const a=el.dataset.act;
+  if(a==='closedrawer'){ state.drawer=false; render(); return; }
+  if(a==='toggleauto'){ el.classList.toggle('on'); return; }
+  if(a==='fromtool'){ state.page='import'; render(); return; }
+  if(a==='cancel'){ go('library'); return; }
+  if(a==='apply'){
+    el.textContent='写入中…'; el.disabled=true;
+    setTimeout(()=>{ el.textContent='已校验 14 项 ✓'; el.disabled=false; }, 900);
+    return;
+  }
+  if(a==='upgrade'||a==='bindunused'||a==='scan'||a==='fromgit'||a==='fromfile'||a==='new'||a==='copy'){
+    const btn=el; const old=btn.textContent;
+    btn.textContent='…';
+    setTimeout(()=>{ btn.textContent=old; }, 420);
+  }
+});
+
+$('#q').addEventListener('input', e=>{
+  state.q=e.target.value.trim();
+  if(state.page!=='library'){ state.page='library'; }
+  render();
+  const q=$('#q'); q.focus(); q.setSelectionRange(q.value.length,q.value.length);
+});
+document.addEventListener('change', e=>{
+  if(e.target.id==='sortSel'){ state.sort=e.target.value; render(); }
+});
+document.addEventListener('keydown', e=>{
+  if(e.key==='/'&&document.activeElement!==$('#q')){ e.preventDefault(); $('#q').focus(); }
+  if(e.key==='Escape'){
+    if(state.drawer){ state.drawer=false; render(); }
+    else if(document.activeElement===$('#q')){ $('#q').blur(); }
+  }
+});
+$('#annoBtn').addEventListener('click', ()=>{
+  state.anno=!state.anno; render();
+});
+
+/* route — 支持 ?open=doc-writer&tab=over 直接打开详情，方便评审分享 */
+const initial=(location.hash||'#library').slice(1);
+if(['library','tools','import','sync'].includes(initial)) state.page=initial;
+const qs=new URLSearchParams(location.search);
+if(qs.get('open') && DATA.some(s=>s.id===qs.get('open'))){
+  state.sel=qs.get('open'); state.drawer=true;
+  if(qs.get('tab')) state.tab=qs.get('tab');
+}
+if(qs.get('anno')) state.anno=true;
+render();
+</script>
+</body>
+</html>

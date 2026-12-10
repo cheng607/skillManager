@@ -1,0 +1,903 @@
+/* skillm local UI — thin client: every action goes through /api/exec -> core. */
+const $=(s,r=document)=>r.querySelector(s);
+const $$=(s,r=document)=>Array.from(r.querySelectorAll(s));
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+// Colors are user-supplied (group create --color) and land inside style="".
+// Allow only real CSS color tokens; anything else falls back to a fixed color.
+// This blocks stored XSS via values like `red;background:url(javascript:...)`.
+const safeColor=(c,fallback='#B9B9B0')=>{
+  const v=String(c??'').trim();
+  if(/^#[0-9a-fA-F]{3,8}$/.test(v))return v;
+  if(/^(rgb|rgba|hsl|hsla)\([\d.,%\s]+\)$/.test(v))return v;
+  if(/^[a-zA-Z]{3,20}$/.test(v))return v;
+  return fallback;
+};
+const UNGROUPED='未分组';
+const PALETTE=['#007AFF','#AF52DE','#30B0C7','#34C759','#FF9500','#FF2D55','#5856D6','#A2845E'];
+
+const state={page:'library',view:'grid',sort:'recent',sel:null,tab:'over',q:'',grp:null,flag:null,impMode:'copy',
+  modal:null,plan:null,scan:null,busy:false,repo:null,drawer:false,cp:null,upstream:null,progress:null,selected:new Set(),selectMode:false,adapterDir:'',discover:null,catalog:[],hidden:[]};
+let DATA=[],GROUPS=[],TOOLS=[],CPS=[],REPORT={verify:{entries:[],ok:0,bad:0}};
+
+async function api(argv){
+  let j,text;
+  // Wails desktop shell exposes a bound Exec; the local-web shell uses HTTP.
+  if(window.go?.main?.App?.Exec){
+    j=await window.go.main.App.Exec(argv);
+  }else{
+    // The local-web shell injects a per-process bearer token into index.html.
+    // Same-origin JS can read it; a cross-site page cannot, which is what makes
+    // the shell's token check a real CSRF barrier.
+    const tokenMeta=document.querySelector('meta[name="skillm-token"]');
+    const headers={'Content-Type':'application/json'};
+    if(tokenMeta)headers.Authorization='Bearer '+(tokenMeta.content||'');
+    const r=await fetch('/api/exec',{method:'POST',headers,
+      body:JSON.stringify({argv})});
+    text=await r.text();
+    try{j=JSON.parse(text);}catch(e){throw new Error(text.slice(0,300)||'core returned non-JSON');}
+  }
+  if(!j) throw new Error('empty result from core');
+  if(Array.isArray(j.events)) j.events.forEach(onCoreEvent);
+  if(!j.ok) throw new Error(j.error?.msg||'command failed');
+  return j;
+}
+function onCoreEvent(ev){
+  if(!ev||ev.event!=='progress')return;
+  if(!state.progress)return;
+  state.progress.step=ev.step||state.progress.step;
+  state.progress.total=ev.total||state.progress.total;
+  state.progress.phase=ev.phase||'';
+  state.progress.op=ev.op||'';
+  const line=`${ev.phase||''} ${ev.op||''} (${ev.step||0}/${ev.total||0})`;
+  if(state.progress.lines[state.progress.lines.length-1]!==line)state.progress.lines.push(line);
+  paintProgress();
+}
+function paintProgress(){
+  const box=document.querySelector('#progressBox');if(!box||!state.progress)return;
+  const p=state.progress,pct=p.total?Math.round((p.step||0)/p.total*100):0;
+  box.innerHTML=`<div class="pgrow"><span>${p.done?'完成':'执行中'} · ${esc(p.op||'准备')}</span><span class="mono">${p.step||0}/${p.total||0}</span></div>
+    <div class="pgbar"><i style="width:${pct}%"></i></div>
+    <div class="pglog">${p.lines.slice(-5).map(x=>'· '+esc(x)).join('<br>')||'等待 core 返回事件…'}</div>`;
+}
+async function run(argv,msg){
+  if(state.busy){toast('还有操作正在执行，请稍候',true);return null;}
+  state.busy=true;
+  try{
+    const j=await api(argv);
+    if(msg)toast(msg);
+    await load();
+    return j;
+  }catch(e){toast('错误：'+e.message,true);console.error(e);return null;}
+  finally{state.busy=false;}
+}
+
+// A failed read-only command (e.g. doctor on an uninitialized repo) must not
+// blank the whole page — the UI needs the result so it can offer a fix.
+async function safeApi(argv){
+  try{return await api(argv);}
+  catch(e){return {ok:false,data:{},error:{msg:e.message}};}
+}
+
+function fmt(t){if(!t)return '—';const d=new Date(t);return isNaN(d)?String(t):`${d.getMonth()+1}/${d.getDate()}`;}
+function tint(s){let h=0;for(let i=0;i<s.length;i++)h=(h*31+s.charCodeAt(i))%360;return{bg:`hsl(${h} 70% 94%)`,fg:`hsl(${h} 56% 42%)`};}
+const grpColor=n=>safeColor((GROUPS.find(g=>g.name===n)||{}).color);
+
+async function load(){
+  const [sk,gr,to,doc,info,cp,ad]=await Promise.all([
+    safeApi(['skill','list']),safeApi(['group','list']),safeApi(['tool','list']),safeApi(['doctor']),safeApi(['repo','info']),safeApi(['checkpoint','list']),
+    safeApi(['tool','adapter','list'])
+  ]);
+  state.repo=info.ok?info.data:null;
+  state.adapterDir=ad.data.dir||'';
+  const top=$('#topRepo');if(top)top.textContent=state.repo.path||'未初始化';
+  DATA=(sk.data.skills||[]).map(s=>({
+    id:s.id,title:s.id,desc:s.description||'（这个 skill 还没有 description）',
+    grp:s.group,tags:s.tags||[],enabled:s.enabled,source:s.source,from:s.from,
+    manifest:s.manifest,addedAt:s.addedAt,upd:fmt(s.addedAt),bindings:s.bindings||[],
+    ver:'',bad:null,upstream:null,fresh:false
+  }));
+  GROUPS=gr.data.groups||[];
+  REPORT=doc.data;
+  CPS=cp.data.items||[];
+  TOOLS=(to.data.tools||[]).map(t=>({
+    id:t.id,name:t.name,skillsDir:t.skillsDir,status:t.status,inUse:t.inUse,method:t.method,
+    source:t.source||'builtin',editable:!!t.editable,path:t.adapterPath||'',
+    marker:t.marker||'SKILL.md',manifest:t.manifest||'SKILL.md',
+    candidates:t.candidates||[],error:t.error||'',
+    bindings:t.bindings||0,
+    linked:(REPORT.verify.entries||[]).some(e=>e.tool===t.id),
+    health:t.status==='detected'?'ok':'unsupported'
+  }));
+  state.hidden=to.data.hidden||[];
+  render();
+}
+
+// primaryTool is the first detected tool — used by batch / scan shortcuts.
+const primaryTool=()=>(TOOLS.find(t=>t.status==='detected')||{}).id||'';
+function b64(str){
+  const bytes=new TextEncoder().encode(str);let s='';
+  for(const b of bytes)s+=String.fromCharCode(b);
+  return btoa(s);
+}
+
+// runDiscover opens the "connect a tool" panel and fills it with what the core
+// finds on this machine, so the user never has to know a directory by heart.
+async function runDiscover(){
+  state.modal=null;
+  state.discover={loading:true,items:[],error:''};
+  render();
+  try{
+    const j=await api(['tool','discover']);
+    state.catalog=j.data.catalog||state.catalog;
+    state.discover={loading:false,items:j.data.tools||[],error:''};
+  }catch(e){
+    state.discover={loading:false,items:[],error:e.message};
+  }
+  render();
+}
+
+function filtered(){
+  let a=DATA.slice();
+  if(state.flag==='on')a=a.filter(s=>s.enabled);
+  if(state.flag==='off')a=a.filter(s=>!s.enabled);
+  if(state.grp)a=a.filter(s=>state.grp===UNGROUPED?!s.grp:s.grp===state.grp);
+  if(state.q){const q=state.q.toLowerCase();a=a.filter(s=>
+    (s.id+s.desc+s.tags.join('')+(s.grp||'')+UNGROUPED).toLowerCase().includes(q));}
+  if(state.sort==='name')a.sort((x,y)=>x.id.localeCompare(y.id));
+  else a.sort((x,y)=>String(y.addedAt).localeCompare(String(x.addedAt)));
+  return a;
+}
+
+/* ---------------- 渲染 ---------------- */
+function renderSide(){
+  const on=DATA.filter(s=>s.enabled).length,off=DATA.length-on;
+  const ungrouped=DATA.filter(s=>!s.grp).length;
+  const repo=state.repo||{};
+  const nv=(page,label,count,flag,ico)=>`
+    <button class="navitem ${state.page===page&&state.flag===flag?'on':''}" data-page="${page}" data-flag="${flag||''}">
+      ${ico||''}<span>${label}</span><span class="c">${count}</span></button>`;
+  $('#side').innerHTML=`
+    <div class="repocard">
+      <div class="n"><i></i>我的 skill 仓库</div>
+      <div class="p">${esc(repo.path||'未初始化')}</div>
+      <div class="s"><em>${DATA.length} 个</em><span>${((repo.bytes||0)/1024).toFixed(0)} KB</span><span>${repo.git?'git 已跟踪':'本地目录'}</span></div>
+    </div>
+    <div class="h5">仓库</div>
+    <div class="nav">
+      ${nv('library','全部 skill',DATA.length,'',`<svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2.2" y="2.2" width="5" height="5" rx="1"/><rect x="8.8" y="2.2" width="5" height="5" rx="1"/><rect x="2.2" y="8.8" width="5" height="5" rx="1"/><rect x="8.8" y="8.8" width="5" height="5" rx="1"/></svg>`)}
+      ${nv('library','启用中',on,'on',`<svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8" r="5.8"/><path d="M5.6 8.2l1.8 1.8 3.2-3.6"/></svg>`)}
+      ${nv('library','已停用',off,'off',`<svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8" r="5.8"/><path d="M5.8 5.8l4.4 4.4M10.2 5.8l-4.4 4.4"/></svg>`)}
+    </div>
+    <div class="h5"><span>分组</span><button data-act="newgroup" title="新建分组">+</button></div>
+    <div class="nav">
+      ${GROUPS.map(g=>`<button class="navitem gnav ${state.grp===g.name?'on':''}" data-grp="${esc(g.name)}" title="拖 skill 到这里归类">
+        <span class="dot" style="background:${safeColor(g.color)}"></span><span>${esc(g.name)}</span>
+        <span class="c">${DATA.filter(s=>s.grp===g.name).length}</span>
+        <span class="gmore" data-gmenu="${esc(g.name)}" title="重命名 / 改颜色 / 删除">···</span>
+      </button>`).join('')}
+      ${ungrouped?`<button class="navitem gnav ${state.grp===UNGROUPED?'on':''}" data-grp="${UNGROUPED}">
+        <span class="dot" style="background:transparent;border:1px dashed var(--line-2)"></span><span>${UNGROUPED}</span><span class="c">${ungrouped}</span>
+      </button>`:''}
+    </div>
+    <div class="ghint">把卡片拖进分组即可归类</div>
+    <div class="h5">接入的工具<span><button data-page="tools">管理</button></span></div>
+    <div class="nav">
+      ${TOOLS.map(t=>`<button class="navitem" data-page="tools">
+        <span class="dot" style="background:${t.linked?'var(--accent-line)':(t.status==='detected'?'var(--warn)':'var(--line-2)')}"></span>
+        <span>${t.name}</span><span class="st">${t.linked?'已接入':(t.status==='detected'?'可用':(t.status==='unsupported'?'配置无效':'未找到目录'))}</span></button>`).join('')}
+    </div>
+    <div class="sfoot">
+      <button class="btn sm" style="width:100%;justify-content:center" data-page="doctor">
+        <span class="spill warn" style="width:5px;height:5px"></span>体检 · ${(REPORT.issues??REPORT.verify?.bad??0)} 项待处理
+      </button>
+      <button class="btn sm" style="width:100%;justify-content:center;margin-top:8px" data-page="history">
+        <span class="spill" style="width:5px;height:5px;background:var(--accent)"></span>检查点 · ${CPS.length} 个</button>
+      <div class="kv2" style="margin-top:8px"><span>内容</span><span class="mono">${((repo.bytes||0)/1024).toFixed(0)} KB · 一份</span></div>
+      <div class="kv2"><span>工具目录</span><span class="mono">${repo.bindings||0} 条链接</span></div>
+    </div>`;
+}
+
+function cardHTML(s){
+  const t=tint(s.id),off=!s.enabled,pick=state.selectMode?` data-pick="${esc(s.id)}"`:` data-skill="${esc(s.id)}" draggable="true" title="拖动可放入左侧分组"`;
+  return `<button class="card ${state.sel===s.id?'sel':''} ${off?'off':''} ${state.selected.has(s.id)?'picked':''}" ${pick}>${state.selectMode?`<span class="pickbox">${state.selected.has(s.id)?'✓':''}</span>`:''}
+    <div class="chead"><div class="tile" style="background:${t.bg};color:${t.fg}">${s.id[0].toUpperCase()}</div>
+      <div class="tt"><div class="nm">${esc(s.id)}</div></div></div>
+    <p class="cdesc">${esc(s.desc)}</p>
+    <div class="tags"><span class="gchip" style="--gc:${grpColor(s.grp)}"><i></i><span>${s.grp?esc(s.grp):UNGROUPED}</span></span>
+      ${s.tags.map(x=>`<span class="tag">${esc(x)}</span>`).join('')}</div>
+    <div class="cfoot"><span class="use ${off?'none':''}"><i></i>${off?'已停用 · 全部读不到':'启用中'}</span>
+      <span class="time">${esc(s.upd)}</span></div>
+  </button>`;
+}
+function rowHTML(s){
+  const t=tint(s.id);
+  return `<button class="row ${state.sel===s.id?'sel':''} ${s.enabled?'':'off'} ${state.selected.has(s.id)?'picked':''}" ${state.selectMode?`data-pick="${esc(s.id)}"`:`data-skill="${esc(s.id)}" draggable="true"`}>${state.selectMode?`<span class="pickedot">${state.selected.has(s.id)?'✓':''}</span>`:''}
+    <div class="tile" style="width:26px;height:26px;font-size:11px;border-radius:6px;background:${t.bg};color:${t.fg}">${s.id[0].toUpperCase()}</div>
+    <span class="nm">${esc(s.id)}</span><span class="ds">${esc(s.desc)}</span>
+    <span class="tg"><span class="gchip" style="--gc:${grpColor(s.grp)}"><i></i><span>${s.grp?esc(s.grp):UNGROUPED}</span></span>${s.tags.slice(0,1).map(x=>`<span class="tag">${esc(x)}</span>`).join('')}</span>
+    <span class="mini">${s.enabled?'启用中':'已停用'}</span><span class="tm">${esc(s.upd)}</span></button>`;
+}
+
+function viewLibrary(){
+  const list=filtered(),offN=DATA.filter(s=>!s.enabled).length;
+  const title=state.grp?state.grp:state.flag==='on'?'启用中':state.flag==='off'?'已停用':'仓库';
+  const sub=state.grp?`<button class="btn ghost sm" data-clear="1">← 返回全部</button>`
+    :state.flag?`<button class="btn ghost sm" data-clear="1">← 返回全部</button>`
+    :`<span>${DATA.length} 个 skill</span><span class="sep"></span><span>${GROUPS.length} 个分组</span><span class="sep"></span><span>${TOOLS.filter(t=>t.linked).length} 个工具读同一目录</span>`;
+  return `<div class="phead"><div><h1>${esc(title)}</h1><div class="sub">${sub}</div></div>
+    <div class="pactions">
+      <button class="btn ${state.selectMode?'pri':''}" data-act="batchtoggle">批量选择${state.selected.size?` · ${state.selected.size}`:''}</button>
+      <button class="btn" data-page="import"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M8 2.6v7.2M4.8 6.6L8 9.8l3.2-3.2M2.8 12.2v1.4h10.4v-1.4"/></svg>放入仓库</button>
+      <button class="btn pri" data-page="tools"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M2.5 5.5h8a2 2 0 010 4h-8"/><path d="M5 3L2 5.5 5 8"/></svg>接入工具</button>
+    </div></div>
+  ${offN?`<div class="notice"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="8" cy="8" r="6"/><path d="M8 4.8v3.6M8 11h.01"/></svg>
+    <span><b>${offN} 个</b>已停用，所有工具都读不到</span><span class="r"><button class="btn sm" data-flag="off" data-page="library">查看停用项</button></span></div>`:''}
+  <div class="tbar"><span class="cnt"><b>${list.length}</b> 个结果</span>
+    <span style="font-size:11.5px;color:var(--ink-3)">${state.q?`· 匹配 “${esc(state.q)}”`:''}</span>
+    <div class="right"><select class="sel" id="sortSel">
+      <option value="recent" ${state.sort==='recent'?'selected':''}>按最近加入</option>
+      <option value="name" ${state.sort==='name'?'selected':''}>按名称</option></select>
+      <div class="seg">
+        <button class="${state.view==='grid'?'on':''}" data-view="grid">卡片</button>
+        <button class="${state.view==='list'?'on':''}" data-view="list">列表</button>
+        <button class="${state.view==='group'?'on':''}" data-view="group">按分组</button>
+      </div></div></div>
+  ${list.length===0?`<div class="empty">没有匹配的 skill。换个关键词，或 <button class="btn sm" data-act="newskill">新建一个</button></div>`
+    :state.view==='grid'?`<div class="grid">${list.map(cardHTML).join('')}</div>`
+    :state.view==='group'?groupSections(list)
+    :`<div class="rows"><div class="rowhead"><span></span><span>名称</span><span>说明</span><span>分组 · 标签</span><span>状态</span><span>加入</span></div>${list.map(rowHTML).join('')}</div>`}
+  ${state.selectMode?`<div class="batchbar"><b>${state.selected.size} 个已选</b>
+    <button class="btn sm" data-act="batchdo" data-op="bind">批量接入</button>
+    <button class="btn sm" data-act="batchdo" data-op="unbind">批量断开</button>
+    <button class="btn sm" data-act="batchdo" data-op="remove">移出仓库</button>
+    <span class="spacer"></span><button class="btn sm ghost" data-act="batchend">退出选择</button></div>`:''}`;
+}
+function groupSections(list){
+  const secs=[...GROUPS.map(g=>({name:g.name,color:safeColor(g.color),items:list.filter(s=>s.grp===g.name)})),
+    {name:UNGROUPED,color:null,items:list.filter(s=>!s.grp)}]
+    .filter(sec=>sec.name!==UNGROUPED||sec.items.length)
+    .filter(sec=>!state.grp||sec.name===state.grp);
+  return `<div class="gsects">${secs.map(sec=>`<section class="gsect" data-dropgrp="${esc(sec.name)}">
+    <div class="ghead" data-grp="${esc(sec.name)}"><span class="dot" style="background:${sec.color||'transparent'};${sec.color?'':'border:1px dashed var(--line-2)'}"></span>
+      <b>${esc(sec.name)}</b><span class="gn">${sec.items.length}</span></div>
+    ${sec.items.length?`<div class="grid nogrp">${sec.items.map(cardHTML).join('')}</div>`:`<div class="gempty">这个分组还是空的，把卡片拖到这里</div>`}
+    </section>`).join('')}</div>`;
+}
+
+function viewTools(){
+  const entries=REPORT.verify?.entries||[];
+  const opts=DATA.map(s=>`<option value="${esc(s.id)}">${esc(s.id)}</option>`).join('');
+  return `<div class="phead"><div><h1>接入工具</h1><div class="sub"><span>工具只读仓库，不持有副本</span></div></div>
+    <div class="pactions"><button class="btn" data-act="refresh">刷新状态</button>
+      <button class="btn pri" data-act="newtool">+ 添加工具</button></div></div>
+    ${TOOLS.map(t=>{
+      const ok=t.status==='detected';
+      return `<div class="card flat" style="padding:16px;margin-bottom:10px">
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+        <span class="dot" style="width:9px;height:9px;border-radius:50%;background:${t.linked?'var(--accent-line)':(ok?'var(--warn)':'var(--line-2)')}"></span>
+        <b style="font-size:13px">${esc(t.name)}</b>
+        <span class="tag">${t.editable?'自定义':'内置'}</span>
+        <span class="tag">${ok?(t.inUse?'有 skill':'空目录'):(t.status==='unsupported'?'配置无效':'未找到目录')}</span>
+        ${t.linked?'<span class="tag">已接入</span>':''}
+        <span style="margin-left:auto;font-size:11px;color:var(--ink-3)">${t.method==='junction'?'链接 · 零副本':esc(t.method||'')}</span>
+      </div>
+      <div class="kv2" style="margin-top:10px"><span>目录</span><span class="mono">${esc(t.skillsDir||'未找到')}</span></div>
+      ${ok?'':`<div class="cands">${t.candidates.map(c=>`<div class="cand">
+        <span class="mono">${esc(c.dir)}</span>
+        <span class="mini">${c.marker?'有 skill':c.exists?'空目录':esc(c.error||'不可用')}</span></div>`).join('')
+        ||`<div class="ti">${esc(t.error||'没有候选目录')}</div>`}</div>`}
+      <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">
+        ${ok&&opts?`<select class="sel" id="bindSkill_${t.id}" style="flex:1;min-width:140px">${opts}</select>
+          <button class="btn pri sm" data-act="bind" data-tool="${t.id}">接入选中的 skill</button>`:''}
+        <button class="btn sm" data-act="edittool" data-tid="${t.id}">${ok?'修正配置':'配置路径'}</button>
+        <button class="btn sm danger" data-act="deltool" data-tid="${t.id}" title="${t.editable?'删除自定义适配器':'移除内置工具（可恢复）'}">${t.editable?'删除':'移除'}</button>
+      </div>
+    </div>`;}).join('')}
+    <div class="h5" style="margin-top:18px">已移除的工具</div>
+    ${(state.hidden||[]).length?`<div class="card flat" style="padding:14px 16px">
+      ${state.hidden.map(h=>`<div class="kv2" style="padding:6px 0">
+        <span>${esc(h.name||h.id)} <span class="tag">内置</span>${h.bindings?`<span class="mini">${h.bindings} 条投影</span>`:''}</span>
+        <span><button class="btn sm" data-act="restoretool" data-tid="${esc(h.id)}">恢复</button></span>
+      </div>`).join('')}
+      <div class="ti" style="margin-top:6px">内置工具的定义随程序发布，无法物理删除；移除只是隐藏，随时可以恢复。</div>
+    </div>`:`<div class="ghint">没有被移除的工具。</div>`}
+    <div class="h5" style="margin-top:18px">当前投影</div>
+    ${entries.length?`<div class="rows"><div class="rowhead"><span></span><span>skill</span><span>工具</span><span>链接</span><span>状态</span><span></span></div>
+      ${entries.map(e=>`<div class="row"><span></span><span class="nm">${esc(e.skill)}</span><span class="ds">${esc(e.tool)}</span>
+        <span class="mono ds" style="font-size:10px">${esc(e.path)}</span>
+        <span class="mini" style="color:${e.status==='ok'?'var(--ok)':'var(--warn)'}">${e.status==='ok'?'生效':esc(e.status)}</span>
+        <button class="btn sm" data-act="unbind" data-skill="${esc(e.skill)}" data-tool="${esc(e.tool)}">断开</button></div>`).join('')}</div>`
+      :`<div class="empty">还没有接入。选一个 skill 点「接入」。</div>`}
+    <div class="h5" style="margin-top:18px">适配器目录</div>
+    <div class="card flat" style="padding:14px 16px">
+      <div class="mono" style="font-size:11px;color:var(--ink-2);word-break:break-all">${esc(state.adapterDir||'—')}</div>
+      <div class="ti" style="margin-top:6px">工具适配器是数据，不是代码：一个 JSON 就是一个工具。用上面的「添加工具」填表单，或把 JSON 放进这个目录后点「刷新状态」。同 id 的自定义文件会覆盖内置版本。</div>
+    </div>`;
+}
+
+function viewImport(){
+  const scan=state.scan;
+  return `<div class="phead"><div><h1>放入仓库</h1><div class="sub"><span>一份内容，所有工具共用</span></div></div></div>
+  <div class="grid cols3">
+    <div class="card flat" style="padding:18px"><div class="tt"><div class="nm">文件夹导入</div>
+      <div class="ti">把一个现成的 skill 文件夹放进仓库</div></div>
+      <input class="sel" id="impPath" placeholder="D:/path/to/skill" style="width:100%;margin-top:12px;padding:8px">
+      <input class="sel" id="impAs" placeholder="名称（可选，留空用文件夹名）" style="width:100%;margin-top:8px;padding:8px">
+      <div class="seg" style="margin-top:10px">
+        <button class="${state.impMode!=='move'?'on':''}" data-act="impmode" data-mode="copy">复制</button>
+        <button class="${state.impMode==='move'?'on':''}" data-act="impmode" data-mode="move">移动</button>
+      </div>
+      <div class="ti" style="margin-top:6px">${state.impMode==='move'?'源目录被移到仓库，之后只有一个位置':'源目录保留不动，仓库拿到一份内容快照（两处各一份）'}</div>
+      <button class="btn pri sm" style="margin-top:10px" data-act="addfolder">预演放入</button></div>
+    <div class="card flat" style="padding:18px"><div class="tt"><div class="nm">从 Git 克隆</div>
+      <div class="ti">浅克隆到仓库，记录来源 commit 供上游比较</div></div>
+      <input class="sel" id="gitUrl" placeholder="https://… 或 D:/path/to/repo.git" style="width:100%;margin-top:12px;padding:8px">
+      <input class="sel" id="gitAs" placeholder="名称（可选）" style="width:100%;margin-top:8px;padding:8px">
+      <input class="sel" id="gitRef" placeholder="分支 / 标签（可选）" style="width:100%;margin-top:8px;padding:8px">
+      <button class="btn sm" style="margin-top:10px" data-act="addgit">预演克隆</button></div>
+    <div class="card flat" style="padding:18px"><div class="tt"><div class="nm">手工新建</div>
+      <div class="ti">生成一个带合法 frontmatter 的 SKILL.md</div></div>
+      <input class="sel" id="newName" placeholder="skill 名称" style="width:100%;margin-top:12px;padding:8px">
+      <input class="sel" id="newDesc" placeholder="一句话说明何时使用" style="width:100%;margin-top:8px;padding:8px">
+      <button class="btn sm" style="margin-top:10px" data-act="newskill">新建</button></div>
+  </div>
+  <div class="h5" style="margin-top:20px">从工具目录收编</div>
+  <div class="card flat" style="padding:18px">
+    <button class="btn sm" data-act="scan">扫描 ${esc((TOOLS.find(t=>t.status==='detected')||{}).name||'工具')} 技能目录</button>
+    ${scan?`<div style="margin-top:12px">${scan.items.length?scan.items.map(i=>`<div class="kv2" style="padding:6px 0">
+      <span>${esc(i.name)} ${i.junction?'<span class="tag">链接</span>':''}</span>
+      <span class="mono" style="font-size:10px">${esc(i.path)}</span>
+      ${i.inRepo?`<span class="tag">已在仓库</span>`:`<button class="btn sm" data-act="adopt" data-path="${esc(i.path)}" data-name="${esc(i.name)}">并入</button>`}
+      </div>`).join(''):`<div class="empty">这个目录里没有可收编的 skill</div>`}</div>`:`<div class="ghint" style="margin-top:8px">列出工具目录里已有、但仓库里还没有的 skill。</div>`}
+  </div>`;
+}
+
+function viewDoctor(){
+  const v=REPORT.verify||{},repo=state.repo||{};
+  const checks=REPORT.checks||[];
+  const errs=checks.filter(c=>c.level==='error').length;
+  const warns=checks.length-errs;
+  return `<div class="phead"><div><h1>体检</h1><div class="sub"><span>账本 vs 磁盘双向核对 · 元数据 vs 目录 · 工具目录外部条目 · frontmatter</span></div></div>
+    <div class="pactions"><button class="btn" data-act="refresh">重新体检</button></div></div>
+    <div class="grid cols3">
+      <div class="card flat" style="padding:18px"><div class="ti">仓库</div><div style="font-size:26px;font-weight:600;margin-top:6px">${repo.skillCount||0}</div><div class="ti">个 skill · ${((repo.bytes||0)/1024).toFixed(0)} KB</div></div>
+      <div class="card flat" style="padding:18px"><div class="ti">生效投影</div><div style="font-size:26px;font-weight:600;margin-top:6px;color:var(--ok)">${v.ok||0}</div><div class="ti">共 ${v.total||0} 条链接</div></div>
+      <div class="card flat" style="padding:18px"><div class="ti">待处理</div><div style="font-size:26px;font-weight:600;margin-top:6px;color:${(REPORT.issues||0)?'var(--warn)':'var(--ink-1)'}">${REPORT.issues||0}</div><div class="ti">${errs} 项会让工具读不到 · ${warns} 项卫生问题</div></div>
+    </div>
+    <div class="h5" style="margin-top:20px">体检项<span style="font-weight:400;color:var(--ink-3)">　元数据有而目录缺失 / 孤儿目录 / 外部条目 / frontmatter</span></div>
+    ${checks.length?`<div class="rows"><div class="rowhead"><span></span><span>类型</span><span>目标</span><span>级别</span><span>说明</span><span></span></div>
+      ${checks.map(c=>`<div class="row"><span class="dot" style="background:${c.level==='error'?'var(--warn)':'var(--line-2)'}"></span>
+        <span class="nm">${esc(c.code)}</span>
+        <span class="mono ds" style="font-size:10px;word-break:break-all">${esc(c.target||'—')}${c.tool?` · ${esc(c.tool)}`:''}</span>
+        <span class="mini" style="color:${c.level==='error'?'var(--warn)':'var(--ink-3)'}">${c.level==='error'?'阻塞':'提示'}</span>
+        <span class="ds">${esc(c.msg)}${c.hint?`<br><span class="ti">${esc(c.hint)}</span>`:''}</span><span></span></div>`).join('')}</div>`
+      :`<div class="ghint">没有发现问题：元数据与目录一致，工具目录里没有外部条目，frontmatter 全部合法。</div>`}
+    <div class="h5" style="margin-top:20px">账本条目</div>
+    ${(v.entries||[]).length?`<div class="rows"><div class="rowhead"><span></span><span>skill</span><span>工具</span><span>状态</span><span>原因</span><span></span></div>
+      ${v.entries.map(e=>`<div class="row"><span></span><span class="nm">${esc(e.skill)}</span><span class="ds">${esc(e.tool)}</span>
+        <span class="mini" style="color:${e.status==='ok'?'var(--ok)':'var(--warn)'}">${e.status}</span>
+        <span class="ds">${esc(e.reason||'—')}</span><span></span></div>`).join('')}</div>`
+      :`<div class="empty">账本为空。去「接入工具」建立第一条链接。</div>`}`;
+}
+
+
+function viewHistory(){
+  const at=t=>{const s=String(t||'—');return s.includes('T')?s.slice(5,16).replace('T',' '):s;};
+  return `<div class="phead"><div><h1>检查点</h1><div class="sub"><span>每次写盘前的状态快照 · 可看差异、可恢复</span></div></div>
+    <div class="pactions"><button class="btn" data-act="refresh">刷新</button></div></div>
+    ${CPS.length?`<div class="rows hist"><div class="rowhead"><span></span><span>时间</span><span>说明</span><span>类型</span><span>操作数</span><span></span></div>
+      ${CPS.map(c=>`<div class="row"><span class="dot" style="background:${c.restoredFrom?'var(--accent)':'var(--line-2)'}"></span>
+        <span class="mono">${esc(at(c.at))}</span><span class="nm">${esc(c.summary)}</span>
+        <span class="mini">${esc(c.action||'—')}</span><span class="mini">${c.ops}</span>
+        <button class="btn sm" data-cp="${esc(c.id)}">看差异</button></div>`).join('')}</div>`
+      :`<div class="empty">还没有检查点。接入、断开或移出 skill 后会自动生成。</div>`}`;
+}
+async function viewDrawer(){
+  const s=DATA.find(x=>x.id===state.sel);
+  if(!s)return '';
+  let detail=null;
+  try{detail=(await api(['skill','show',s.id])).data;}catch(e){}
+  const tabs=[['over','概览'],['files','文件'],['ver','版本'],['compat','兼容性']];
+  let body='';
+  if(state.tab==='over'){
+    body=`<div class="kv"><span>名称</span><b>${esc(s.id)}</b></div>
+      <div class="kv"><span>说明</span><span>${esc(s.desc)}</span></div>
+      <div class="kv"><span>分组</span><span>${esc(s.grp||UNGROUPED)}</span></div>
+      <div class="kv"><span>来源</span><span>${esc(s.source||'')}${s.from?` · ${esc(s.from)}`:''}</span></div>
+      <div class="kv"><span>加入</span><span>${esc(s.addedAt||'')}</span></div>
+      <div class="kv"><span>接入</span><span>${s.bindings.length?s.bindings.map(x=>esc(x)).join('、'):'未接入'}</span></div>
+      <div class="h5" style="margin-top:16px">改分组</div>
+      <div class="chips">${[UNGROUPED,...GROUPS.map(g=>g.name)].map(n=>`<button class="chip ${n===(s.grp||UNGROUPED)?'on':''}" data-setgrp="${esc(n)}">${esc(n)}</button>`).join('')}</div>
+      <div class="h5" style="margin-top:16px">状态</div>
+      <button class="btn sm" data-act="toggleenabled">${s.enabled?'停用（所有工具读不到）':'启用'}</button>`;
+  }else if(state.tab==='files'){
+    body=(detail?.files||[]).map(f=>`<div class="frow"><span>${esc(f)}</span></div>`).join('')||'<div class="empty">没有文件</div>';
+  }else if(state.tab==='ver'){
+    body=`<div class="kv"><span>内容指纹</span><span class="mono" style="word-break:break-all">${esc(detail?.contentHash||'—')}</span></div>
+      <div class="kv"><span>文件数</span><span>${(detail?.files||[]).length}</span></div>
+      <div class="kv"><span>忽略项</span><span>BUILD_INFO.json · .DS_Store · Thumbs.db · .git</span></div>
+      ${s.source==='git'?`<div class="h5" style="margin-top:16px">上游版本</div>
+        <div class="kv"><span>来源 commit</span><span class="mono" style="word-break:break-all">${esc((state.upstream||{}).localCommit||'—')}</span></div>
+        <div class="kv"><span>状态</span><span>${esc((state.upstream||{}).status||'未检查')}</span></div>
+        ${(state.upstream||{}).localModified?'<div class="ti" style="color:var(--warn)">本地内容已改动，与导入时不一致</div>':''}
+        <button class="btn sm" style="margin-top:10px" data-act="upstream">检查上游</button>`:''}`;
+  }else{
+    const warns=detail?.warnings||[];
+    const fm=detail?.frontmatter||{}, tree=detail?.frontmatterTree||{};
+    const nested=Object.keys(tree).filter(k=>tree[k]&&typeof tree[k]==='object');
+    const rest=Object.entries(fm).filter(([k])=>k!=='name'&&k!=='description');
+    body=`<div class="kv"><span>SKILL.md</span><span>${s.manifest?'存在':'缺失'}</span></div>
+      <div class="kv"><span>frontmatter</span><span>${warns.length?warns.map(w=>esc(w.msg)).join('；'):'合法'}</span></div>
+      <div class="kv"><span>name</span><span class="mono">${esc(fm.name||'—')}</span></div>
+      <div class="h5" style="margin-top:14px">description</div>
+      <div class="ds" style="white-space:pre-wrap;margin-top:4px">${esc(fm.description||'—')}</div>
+      ${rest.length?`<div class="h5" style="margin-top:14px">其他字段</div>
+        ${rest.map(([k,v])=>`<div class="kv"><span class="mono">${esc(k)}</span><span>${esc(v)}</span></div>`).join('')}`:''}
+      ${nested.length?`<div class="h5" style="margin-top:14px">嵌套字段</div>
+        <pre class="mono ds" style="white-space:pre-wrap;margin-top:6px;max-height:220px;overflow:auto">${esc(JSON.stringify(Object.fromEntries(nested.map(k=>[k,tree[k]])),null,2))}</pre>`:''}
+      <div class="kv" style="margin-top:12px"><span>接入方式</span><span>目录链接（junction）· 零副本</span></div>`;
+  }
+  return `<div class="dh"><div class="tile" style="background:${tint(s.id).bg};color:${tint(s.id).fg}">${s.id[0].toUpperCase()}</div>
+      <div class="dh-main"><b>${esc(s.id)}</b><div class="ti">${esc(s.desc)}</div></div>
+      <button class="iconbtn" data-act="closedrawer" title="关闭">×</button></div>
+    <div class="dtabs">${tabs.map(([k,l])=>`<button class="${state.tab===k?'on':''}" data-tab="${k}">${l}</button>`).join('')}</div>
+    <div class="dbody">${body}</div>`;
+}
+
+function viewToolModal(m){
+  const editing=m.mode==='edit';
+  return `<div class="sheet"><div class="sh"><b>${editing?'修正工具':'添加工具'}</b><button data-act="closemodal">×</button></div>
+    <div class="sb">
+      <div class="ti">填这个工具的 skill 目录即可。常用工具可以直接点下面的名字预填。</div>
+      ${(state.catalog||[]).length?`<div class="chips" style="margin-top:10px">${state.catalog.map(c=>`<button class="tag qtag" data-filltool="${esc(c.id)}">${esc(c.name)}</button>`).join('')}</div>`:''}
+      <div class="h5" style="margin-top:14px">工具 ID</div>
+      <input id="tID" class="sel" value="${esc(m.id||'')}" placeholder="cursor（小写英文，作为文件名）" autocomplete="off">
+      <div class="h5" style="margin-top:12px">显示名称</div>
+      <input id="tName" class="sel" value="${esc(m.name||'')}" placeholder="Cursor" autocomplete="off">
+      <div class="h5" style="margin-top:12px">Skill 目录（每行一个，按顺序探测）</div>
+      <textarea id="tDirs" class="sel" placeholder="%USERPROFILE%/.cursor/skills">${esc((m.dirs||[]).join('\n'))}</textarea>
+      <div class="h5" style="margin-top:12px">入口文件名</div>
+      <input id="tMarker" class="sel" value="${esc(m.marker||'SKILL.md')}" placeholder="SKILL.md" autocomplete="off">
+      <div class="ti" style="margin-top:10px">接入方式固定为目录链接（junction）：仓库持有唯一副本，工具目录里只放链接。</div>
+      ${m.err?`<div class="ti" style="color:var(--danger);margin-top:10px">${esc(m.err)}</div>`:''}
+    </div>
+    <div class="sf"><button class="btn" data-act="closemodal">取消</button>
+      <button class="btn pri" data-act="savetool">保存并检测</button></div></div>`;
+}
+
+function viewModal(){
+  if(state.discover){
+    const d=state.discover,items=d.items||[];
+    return `<div class="sheet" style="width:min(640px,calc(100vw - 40px))"><div class="sh"><b>接入工具</b><button data-act="closediscover">×</button></div>
+      <div class="sb">
+        <div class="ti">${d.loading?'正在扫描本机…':`扫描了 ~、AppData 和各工具自己的配置目录（含目录链接），找到 ${items.length} 个工具。`}</div>
+        ${d.loading?`<div class="scanwait"><span class="spin"></span><span>正在检查常见工具与自定义目录…</span></div>`
+          :items.length?`<div class="disclist">${items.map(it=>`<div class="disc">
+            <div class="disc-main">
+              <div class="disc-title"><b>${esc(it.name)}</b>
+                <span class="tag">${it.configured?'已接入':(it.known?'已识别':'目录发现')}</span>
+                ${it.conflict?`<span class="mini" style="color:var(--warn)">同名工具的另一个目录</span>`:''}
+                <span class="mini">${it.skillCount} 个 skill</span></div>
+              <div class="mono disc-path">${esc(it.activeDir||'')}</div>
+            </div>
+            ${it.configured?`<span class="mini">${it.adapterSource==='builtin'?'内置':'自定义'}</span>`
+              :`<button class="btn pri sm" data-act="adoptdisc" data-id="${esc(it.id)}">接入</button>`}
+          </div>`).join('')}</div>`
+          :`<div class="empty">没有发现可接入的工具目录。</div>`}
+        ${d.error?`<div class="ti" style="color:var(--danger);margin-top:10px">${esc(d.error)}</div>`:''}
+      </div>
+      <div class="sf"><button class="btn" data-act="manualtool">手动填写路径</button>
+        <button class="btn" data-act="rescan">重新扫描</button>
+        <button class="btn pri" data-act="closediscover">完成</button></div></div>`;
+  }
+  if(state.cp){
+    const d=state.cp;
+    return `<div class="sheet" style="width:min(720px,calc(100vw - 40px))"><div class="sh"><b>检查点差异 · ${esc(d.summary)}</b><button data-act="closecp">×</button></div>
+      <div class="sb">
+        <div class="kv2"><span>时间</span><span>${esc(d.at)}</span></div>
+        <div class="kv2"><span>账本指纹</span><span class="mono">${d.ledger.match?'一致':'已漂移'}</span></div>
+        <div class="h5" style="margin-top:14px">该文件检查点执行了什么</div>
+        ${(d.changes||[]).map(c=>`<div class="op"><span class="tag">${esc(c.label)}</span><div>
+          <b>${esc(c.op)}</b><div class="mono" style="font-size:10px;word-break:break-all">${esc(c.before||'')} → ${esc(c.after||'')}</div>
+          ${c.note?`<div class="ti">${esc(c.note)}</div>`:''}</div></div>`).join('')||'<div class="empty">没有文件系统改动。</div>'}
+        ${d.conflicts.length?`<div class="h5" style="margin-top:14px;color:var(--danger)">当前不能恢复</div>
+          ${d.conflicts.map(c=>`<div class="ti" style="color:var(--danger)">${esc(c.msg)}${c.hint?' · '+esc(c.hint):''}</div>`).join('')}`
+        :`<div class="kv2" style="margin-top:14px"><span>可恢复</span><span style="color:var(--ok)">是 · ${d.restoreOps.length} 步补偿操作</span></div>`}
+      </div>
+      <div class="sf"><button class="btn" data-act="closecp">关闭</button>
+        ${d.restorable?`<button class="btn pri" data-act="restorecp" data-id="${esc(d.id)}">预演恢复</button>`:''}</div></div>`;
+  }
+  if(state.plan){
+    const p=state.plan;
+    return `<div class="sheet"><div class="sh"><b>预演 · ${esc(p.summary)}</b><button data-act="cancelplan">×</button></div>
+      <div class="sb"><div class="ti" style="margin-bottom:10px">以下是 core 将要执行的每一步，确认后才写盘。</div>
+      ${(p.result.data?.ops||[]).map((o,i)=>`<div class="op"><span class="tag">${i+1}</span><div>
+        <b>${esc(o.op)}</b><div class="mono" style="font-size:10px;word-break:break-all">${esc(o.path||'')}${o.target?` → ${esc(o.target)}`:''}</div>
+        ${o.note?`<div class="ti">等价命令：${esc(o.note)}</div>`:''}</div></div>`).join('')||'<div class="empty">这条操作没有文件系统改动。</div>'}
+      <div class="kv2" style="margin-top:14px"><span>检查点</span><span>执行后自动生成，可恢复</span></div>
+      ${state.progress?`<div id="progressBox" class="pgbox"></div>`:''}</div>
+      <div class="sf"><button class="btn" data-act="cancelplan">${state.progress?.done?'关闭':'取消'}</button>
+        ${state.progress?.done?'':`<button class="btn pri" data-act="confirmplan">确认执行</button>`}</div></div>`;
+  }
+  const m=state.modal;if(!m)return '';
+  if(m.kind==='repo')return `<div class="sheet"><div class="sh"><b>初始化仓库</b><button data-act="closemodal">×</button></div>
+    <div class="sb"><div class="ti">仓库是 skill 的唯一副本，工具目录只放链接。已有内容不会被清空。</div>
+      <div class="h5" style="margin-top:14px">仓库目录</div>
+      <input id="repoPath" class="sel" value="${esc(m.path||'D:/skills')}" autocomplete="off">
+      ${m.err?`<div class="ti" style="color:var(--danger);margin-top:10px">${esc(m.err)}</div>`:''}</div>
+    <div class="sf"><button class="btn" data-act="closemodal">取消</button>
+      <button class="btn pri" data-act="doinitrepo">初始化</button></div></div>`;
+  if(m.kind==='tool')return viewToolModal(m);
+  const del=m.mode==='del',edit=m.mode==='edit';
+  return `<div class="sheet"><div class="sh"><b>${del?'删除分组':edit?'编辑分组':'新建分组'}</b><button data-act="closemodal">×</button></div>
+    <div class="sb">${del?`<div class="ti">删除后，成员退回「未分组」，skill 本身不会被删除。</div>
+      <div class="kv2" style="margin-top:10px"><span>${esc(m.name)}</span><span>${m.count||0} 个成员</span></div>`
+      :`<input id="gname" value="${esc(m.draft||'')}" placeholder="例如：文档、技术、客户项目" autocomplete="off">
+        <div class="h5" style="margin-top:14px">颜色</div><div class="chips">${PALETTE.map(c=>`<button class="sw ${m.color===c?'on':''}" style="background:${c}" data-swatch="${c}"></button>`).join('')}</div>
+        ${m.err?`<div class="ti" style="color:var(--danger);margin-top:10px">${esc(m.err)}</div>`:''}`}</div>
+    <div class="sf">${edit?`<button class="btn danger" style="margin-right:auto" data-act="groupdel">删除分组</button>`:''}
+      <button class="btn" data-act="closemodal">取消</button>
+      <button class="btn ${del?'danger':'pri'}" data-act="${del?'dogroupdelete':'dogroupsave'}">${del?'删除':'保存'}</button></div></div>`;
+}
+
+/* 启动/体检自救条：仓库没初始化或有未完成事务时，必须在主界面里给入口，
+   否则用户只能看到空白页或一堆 E_RECOVERY_PENDING。 */
+function alertBars(){
+  let out='';
+  if(!state.repo||!state.repo.path){
+    out+=`<div class="notice"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="8" cy="8" r="6"/><path d="M8 4.8v3.6M8 11h.01"/></svg>
+      <span>仓库尚未初始化，skill 列表无法读取。</span><span class="r"><button class="btn sm pri" data-act="initrepo">初始化仓库</button></span></div>`;
+  }
+  const rec=REPORT.recovery||{};
+  const pending=rec.pending||[];
+  if(rec.needsRecovery||pending.length){
+    const first=pending[0]||{};
+    out+=`<div class="notice"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="8" cy="8" r="6"/><path d="M8 4.8v3.6M8 11h.01"/></svg>
+      <span>有 ${rec.count||pending.length} 个未完成的写事务，写操作已暂停。</span><span class="r">
+      ${first.id?`<button class="btn sm" data-act="recoverplan" data-txn="${esc(first.id)}">预演回滚</button>
+      <button class="btn sm" data-act="recoverkeep" data-txn="${esc(first.id)}">保留现状</button>`:''}</span></div>`;
+  }
+  return out;
+}
+
+function render(){
+  const map={library:viewLibrary,tools:viewTools,import:viewImport,doctor:viewDoctor,history:viewHistory};
+  renderSide();
+  ($('#main')).innerHTML=alertBars()+(map[state.page]||viewLibrary)();
+  syncDrawer();
+  $('#modal').innerHTML=renderModalShell();
+  const inp=$('#q');if(inp&&document.activeElement!==inp)inp.value=state.q;
+}
+
+/* 抽屉开合：以前 state.sel 只改数据，既没给 .drawer 加 .open，也没给 .app 加
+   .drawer-open。于是抽屉永远停在屏幕外，主区也不收窄；更要紧的是它停在屏外
+   仍会撑大文档宽度 → 整页能横向拖动，露出右侧那片白底（截图里的空白块）。 */
+let drawerTimer=null;
+function syncDrawer(){
+  const dr=$('#drawer'),appEl=$('.app');
+  if(!dr||!appEl)return;
+  const want=!!(state.sel&&state.page==='library');
+  clearTimeout(drawerTimer);
+  if(!want){
+    dr.classList.remove('open');
+    appEl.classList.remove('drawer-open');
+    drawerTimer=setTimeout(()=>{if(!state.sel||state.page!=='library')dr.innerHTML='';},320);
+    return;
+  }
+  const id=state.sel;
+  viewDrawer().then(h=>{
+    if(state.sel!==id||state.page!=='library')return;
+    dr.innerHTML=h;
+    dr.classList.add('open');
+    appEl.classList.add('drawer-open');
+  }).catch(()=>{});
+}
+function renderModalShell(){
+  const inner=viewModal();
+  return inner?`<div class="mask">${inner}</div>`:'';
+}
+let toastTimer=null;
+function toast(msg,bad=false){
+  const el=$('#toast');el.textContent=msg;el.className='on'+(bad?' bad':'');
+  clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.className='',2600);
+}
+
+/* ---------------- 预演流程 ---------------- */
+async function plan(argv,summary,kind){
+  try{
+    const res=await api(argv);
+    state.plan={argv,summary,result:res,planId:res.planId,kind};
+    state.cp=null;
+    render();
+  }catch(e){toast('错误：'+e.message,true);}
+}
+async function confirmPlan(){
+  const p=state.plan;if(!p||state.busy)return;
+  const argv=p.kind==='bind'?['bind','apply','--plan',p.planId]
+    :p.kind==='unbind'?['unbind','apply','--plan',p.planId]
+    :p.kind==='restore'?['checkpoint','apply','--plan',p.planId]
+    :p.kind==='recover'?['recover','apply','--plan',p.planId]
+    :p.kind==='batch'?['batch','apply','--plan',p.planId]
+    :['skill','apply','--plan',p.planId];
+  state.progress={step:0,total:0,phase:'',op:'',lines:[],done:false};
+  render();paintProgress();
+  const j=await run(argv,'已执行，回读校验通过');
+  if(j){
+    // A partially failed batch keeps its plan id: leave the preview open so
+    // the user can retry the remaining items.
+    if(j.data?.retryable){state.progress.done=true;state.progress.lines.push('部分成功：可再次确认执行剩余项');paintProgress();return;}
+    // Close the preview on success. Leaving it open invites a second click on
+    // an already-consumed plan (E_PLAN_STALE / exit code 3).
+    state.plan=null;state.progress=null;render();return;
+  }
+  if(state.progress){
+    state.progress.done=true;
+    state.progress.lines.push('失败：请查看上方错误提示，预演仍保留');
+    paintProgress();
+  }
+}
+
+/* ---------------- 事件 ---------------- */
+document.addEventListener('click',async e=>{
+  const el=e.target.closest('[data-page],[data-flag],[data-grp],[data-skill],[data-view],[data-act],[data-setgrp],[data-tab],[data-clear],[data-gmenu],[data-swatch],[data-cp],[data-pick],[data-filltool]');
+  if(!el)return;
+  if(el.dataset.pick){
+    const id=el.dataset.pick;
+    if(state.selected.has(id))state.selected.delete(id);else state.selected.add(id);
+    render();return;
+  }
+  if(el.dataset.swatch){state.modal.color=el.dataset.swatch;render();return;}
+  if(el.dataset.filltool){
+    const c=(state.catalog||[]).find(x=>x.id===el.dataset.filltool);
+    if(!c)return;
+    state.modal={kind:'tool',mode:'new',id:c.id,name:c.name,dirs:c.dirs.slice(),marker:'SKILL.md',err:''};
+    render();return;
+  }
+  if(el.dataset.tab){state.tab=el.dataset.tab;render();return;}
+  if(el.dataset.setgrp){
+    await run(['skill','set-group',state.sel,el.dataset.setgrp==='未分组'?'null':el.dataset.setgrp],'分组已更新');return;
+  }
+  if(el.dataset.gmenu){
+    const n=el.dataset.gmenu,g=GROUPS.find(x=>x.name===n);
+    state.modal={mode:'edit',name:n,color:g?.color||'#007AFF',draft:n,count:DATA.filter(s=>s.grp===n).length,err:''};render();return;
+  }
+  if(el.dataset.clear){state.grp=null;state.flag=null;render();return;}
+  if(el.dataset.view){state.view=el.dataset.view;render();return;}
+  if(el.dataset.flag!==undefined){
+    // 仓库视图（全部 / 启用中 / 已停用）与分组筛选是互斥的：从分组里点
+    // 「全部 skill」如果只清 flag，列表仍会被 grp 过滤，看起来像点了没反应。
+    state.flag=el.dataset.flag||null;
+    if(el.dataset.grp===undefined)state.grp=null;
+    state.page='library';render();return;
+  }
+  if(el.dataset.grp){
+    // 反向同理：进入某个分组时清掉启用状态筛选，否则会出现「空分组」的假象。
+    state.grp=el.dataset.grp;state.flag=null;state.page='library';render();return;
+  }
+  if(el.dataset.skill&&!el.dataset.act){state.sel=el.dataset.skill;state.tab='over';render();return;}
+  if(el.dataset.page){state.page=el.dataset.page;state.sel=null;state.modal=null;render();return;}
+  if(el.dataset.cp){
+    try{state.cp=(await api(['checkpoint','diff',el.dataset.cp])).data;render();}
+    catch(e){toast('读取差异失败：'+e.message,true);}return;
+  }
+  const a=el.dataset.act;if(!a)return;
+  switch(a){
+    case 'batchtoggle':state.selectMode=!state.selectMode;if(!state.selectMode)state.selected.clear();render();break;
+    case 'batchend':state.selectMode=false;state.selected.clear();render();break;
+    case 'batchdo':{
+      if(!state.selected.size){toast('请先选择 skill',true);return;}
+      await plan(['batch','plan','--skills',[...state.selected].join(','),'--tool',primaryTool(),'--op',el.dataset.op],
+        `批量 ${el.dataset.op} · ${state.selected.size} 个`,'batch');
+      break;
+    }
+    case 'themetoggle':{
+      const next=document.documentElement.dataset.theme==='dark'?'light':'dark';
+      document.documentElement.dataset.theme=next;
+      localStorage.setItem('skillm-theme',next);
+      syncThemeUI();
+      render();break;
+    }
+    case 'refresh':await load();toast('已刷新');break;
+    case 'initrepo':
+      state.modal={kind:'repo',path:'D:/skills',err:''};render();break;
+    case 'doinitrepo':{
+      const p=($('#repoPath')?.value||'').trim();
+      if(!p){state.modal.err='请填写仓库目录';render();return;}
+      const j=await run(['repo','init','--path',p],'仓库已初始化');
+      if(j){state.modal=null;render();}
+      break;
+    }
+    case 'recoverplan':
+      await plan(['recover','plan',el.dataset.txn],'回滚未完成事务','recover');break;
+    case 'recoverkeep':
+      await run(['recover','keep',el.dataset.txn],'已保留当前磁盘状态');break;
+    case 'closedrawer':state.sel=null;render();break;
+    case 'closemodal':state.modal=null;render();break;
+    case 'cancelplan':{
+      const id=state.plan?.planId;
+      if(id)api(['plan','cancel','--plan',id]).catch(()=>{});
+      state.plan=null;state.progress=null;render();break;
+    }
+    case 'closecp':state.cp=null;render();break;
+    case 'restorecp':{
+      await plan(['checkpoint','restore',el.dataset.id],'回到检查点','restore');break;
+    }
+    case 'upstream':{
+      try{state.upstream=(await api(['skill','upstream',state.sel])).data;render();toast('已检查上游');}
+      catch(e){toast('检查失败：'+e.message,true);}break;
+    }
+    case 'addgit':{
+      const url=($('#gitUrl')?.value||'').trim(),as=($('#gitAs')?.value||'').trim(),ref=($('#gitRef')?.value||'').trim();
+      if(!url){toast('请填写 Git 地址',true);return;}
+      const argv=['skill','add',url,'--git'];if(as)argv.push('--as',as);if(ref)argv.push('--ref',ref);
+      await plan(argv,'从 Git 克隆','skill');break;
+    }
+    case 'confirmplan':await confirmPlan();break;
+    case 'newgroup':state.modal={mode:'new',color:PALETTE[0],draft:'',err:''};render();break;
+    case 'dogroupsave':{
+      const name=($('#gname')?.value||'').trim();
+      if(!name){state.modal.err='名称不能为空';render();return;}
+      const m=state.modal;
+      const argv=m.mode==='edit'?['group','rename',m.name,name,'--color',m.color]:['group','create',name,'--color',m.color];
+      await run(argv,'分组已保存');state.modal=null;render();break;
+    }
+    case 'groupdel':{
+      const m=state.modal;
+      if(!m||m.mode!=='edit')return;
+      state.modal={mode:'del',name:m.name,count:DATA.filter(s=>s.grp===m.name).length};render();break;
+    }
+    case 'dogroupdelete':await run(['group','delete',state.modal.name],'分组已删除');state.modal=null;render();break;
+    case 'toggleenabled':{
+      const s=DATA.find(x=>x.id===state.sel);if(!s)return;
+      const turnOn=!s.enabled;
+      const j=await run(['skill',turnOn?'enable':'disable',s.id]);
+      if(j){
+        // Enable now rebuilds the junctions disabled removed; say so instead of
+        // letting the user see "启用中" while the tools still cannot read it.
+        const n=(j.data?.projections||[]).length,skip=(j.data?.skipped||[]).length;
+        if(turnOn)toast(n?`已启用，重建了 ${n} 条投影${skip?`，${skip} 个工具被跳过`:''}`:'已启用（没有需要重建的投影）');
+        else toast(n?`已停用，断开了 ${n} 条投影`:'已停用');
+      }
+      break;
+    }
+    case 'bind':{
+      const id=$('#bindSkill_'+el.dataset.tool)?.value;
+      if(!id){toast('请先选一个 skill',true);return;}
+      await plan(['bind','plan','--skill',id,'--tool',el.dataset.tool],`接入 ${id} → ${el.dataset.tool}`,'bind');break;
+    }
+    case 'unbind':await plan(['unbind','plan','--skill',el.dataset.skill,'--tool',el.dataset.tool],
+      `断开 ${el.dataset.skill} → ${el.dataset.tool}`,'unbind');break;
+    case 'newtool':await runDiscover();break;
+    case 'rescan':await runDiscover();break;
+    case 'closediscover':state.discover=null;render();break;
+    case 'manualtool':
+      state.discover=null;
+      state.modal={kind:'tool',mode:'new',id:'',name:'',dirs:[],marker:'SKILL.md',err:''};
+      render();break;
+    case 'adoptdisc':{
+      const it=(state.discover?.items||[]).find(x=>x.id===el.dataset.id);
+      if(!it)return;
+      const dirs=(it.dirs&&it.dirs.length?it.dirs:[it.activeDir]).filter(Boolean);
+      const payload={id:it.id,name:it.name,version:1,
+        detect:{dirs,resolve:'realpath',marker:'SKILL.md'},
+        skillsDir:'',
+        link:{preferred:'junction',fallback:[],entryKind:'dir',atomic:true},
+        skill:{manifest:'SKILL.md',
+          frontmatter:{required:['name','description'],optional:['allowed-tools','license','version'],nameMustMatchDir:true},
+          ignore:['BUILD_INFO.json','.DS_Store','Thumbs.db']},
+        verify:{readBack:true,requireParsableFrontmatter:true},
+        disable:{mode:'unlink'}};
+      const j=await run(['tool','adapter','save','--b64',b64(JSON.stringify(payload))],'');
+      if(!j)return;
+      state.discover=null;render();
+      toast(j.data.status==='detected'?`已接入 ${it.name}`:`${it.name} 已保存，但目录没通过检测`);
+      break;
+    }
+    case 'edittool':{
+      const t=TOOLS.find(x=>x.id===el.dataset.tid);if(!t)return;
+      state.modal={kind:'tool',mode:'edit',id:t.id,name:t.name,
+        dirs:t.candidates.length?t.candidates.map(c=>c.dir):[],marker:t.marker||'SKILL.md',err:''};
+      render();break;
+    }
+    case 'savetool':{
+      const id=($('#tID')?.value||'').trim().toLowerCase();
+      const name=($('#tName')?.value||'').trim()||id;
+      const dirs=($('#tDirs')?.value||'').split('\n').map(s=>s.trim()).filter(Boolean);
+      const marker=($('#tMarker')?.value||'').trim()||'SKILL.md';
+      if(!id){state.modal.err='请填写工具 ID';render();return;}
+      if(!dirs.length){state.modal.err='至少填一个 Skill 目录';render();return;}
+      const payload={id,name,version:1,
+        detect:{dirs,resolve:'realpath',marker},
+        skillsDir:'',
+        link:{preferred:'junction',fallback:[],entryKind:'dir',atomic:true},
+        skill:{manifest:marker,
+          frontmatter:{required:['name','description'],optional:['allowed-tools','license','version'],nameMustMatchDir:true},
+          ignore:['BUILD_INFO.json','.DS_Store','Thumbs.db']},
+        verify:{readBack:true,requireParsableFrontmatter:true},
+        disable:{mode:'unlink'}};
+      const j=await run(['tool','adapter','save','--b64',b64(JSON.stringify(payload))],'');
+      if(!j)return;
+      state.modal=null;render();
+      toast(j.data.status==='detected'?'已保存，并识别到目录':'已保存，但没找到目录 — 检查路径');
+      break;
+    }
+    case 'deltool':{
+      const id=el.dataset.tid,t=TOOLS.find(x=>x.id===id)||{},n=t.bindings||0;
+      const what=t.editable?`删除自定义工具「${t.name||id}」`:`移除内置工具「${t.name||id}」（可随时恢复）`;
+      const extra=n?`\n该工具还有 ${n} 条投影，会一并断开（检查点可恢复），仓库里的 skill 不会被删除。`
+        :`\n仓库里的 skill 不会被删除。`;
+      if(!confirm(what+'？'+extra))return;
+      const j=await run(['tool','adapter','remove',id],'');
+      if(!j)return;
+      toast(n?`已移除，断开 ${n} 条投影`:'已移除工具');
+      break;
+    }
+    case 'restoretool':
+      await run(['tool','adapter','restore',el.dataset.tid],'已恢复工具');break;
+    case 'newskill':{
+      const name=($('#newName')?.value||'').trim(),desc=($('#newDesc')?.value||'').trim();
+      if(!name){toast('请填写名称',true);return;}
+      await run(['skill','new',name,'--desc',desc||'Describe when this skill should be used.'],'已新建');break;
+    }
+    case 'impmode':state.impMode=el.dataset.mode;render();break;
+    case 'addfolder':{
+      const p=($('#impPath')?.value||'').trim(),as=($('#impAs')?.value||'').trim();
+      if(!p){toast('请填写文件夹路径',true);return;}
+      const move=state.impMode==='move';
+      const argv=['skill','add',p];if(move)argv.push('--move');if(as)argv.push('--as',as);
+      await plan(argv,move?'收编（移动）文件夹':'复制文件夹进仓库','skill');break;
+    }
+    case 'scan':{
+      try{state.scan=(await api(['tool','scan','--tool',primaryTool()])).data;render();}
+      catch(e){toast('扫描失败：'+e.message,true);}break;
+    }
+    case 'adopt':{
+      const argv=['skill','add',el.dataset.path,'--move','--as',el.dataset.name];
+      await plan(argv,`并入 ${el.dataset.name}`,'skill');break;
+    }
+  }
+});
+document.addEventListener('input',e=>{if(e.target.id==='q'){state.q=e.target.value;render();}});
+document.addEventListener('change',e=>{if(e.target.id==='sortSel'){state.sort=e.target.value;render();}});
+document.addEventListener('keydown',e=>{
+  if(e.key==='/'&&!['INPUT','TEXTAREA'].includes(document.activeElement.tagName)){
+    e.preventDefault();$('#q')?.focus();
+  }
+  if(e.key==='Escape'){state.modal=null;state.plan=null;state.sel=null;state.discover=null;render();}
+});
+
+/* 拖拽归类 */
+let dragId=null;
+document.addEventListener('dragstart',e=>{const el=e.target.closest('[data-skill]');if(el){dragId=el.dataset.skill;}});
+document.addEventListener('dragover',e=>{
+  const el=e.target.closest('[data-dropgrp],[data-grp]');if(el){e.preventDefault();$$('.drop').forEach(x=>x.classList.remove('drop'));el.classList.add('drop');}
+});
+document.addEventListener('dragleave',e=>{const el=e.target.closest('[data-dropgrp],[data-grp]');if(el)el.classList.remove('drop');});
+document.addEventListener('drop',async e=>{
+  const el=e.target.closest('[data-dropgrp],[data-grp]');
+  if(el&&dragId){e.preventDefault();el.classList.remove('drop');
+    const g=el.dataset.dropgrp||el.dataset.grp;
+    await run(['skill','set-group',dragId,g===UNGROUPED?'null':g],'已归类到 '+g);dragId=null;}
+});
+document.addEventListener('dragend',()=>{$$('.drop').forEach(x=>x.classList.remove('drop'));dragId=null;});
+
+const _qs=new URLSearchParams(location.search);
+if(_qs.get('q'))state.q=_qs.get('q');
+if(_qs.get('page'))state.page=_qs.get('page');
+if(_qs.get('grp'))state.grp=_qs.get('grp');
+if(_qs.get('view'))state.view=_qs.get('view');
+
+/* 主题按钮只有一个：图标和 title 跟着当前主题走（浅色显示月亮，深色显示太阳）。 */
+function syncThemeUI(){
+  const dark=document.documentElement.dataset.theme==='dark';
+  document.documentElement.style.colorScheme=dark?'dark':'light';
+  const b=$('#themeBtn');
+  if(b){const t=dark?'切换到浅色':'切换到深色';b.title=t;b.setAttribute('aria-label',t);}
+}
+
+const _tq=new URLSearchParams(location.search).get('theme');
+try{document.documentElement.dataset.theme=_tq||localStorage.getItem('skillm-theme')||'light';}catch(e){}
+if(_tq)document.documentElement.dataset.theme=_tq;
+syncThemeUI();
+try{window.runtime?.EventsOn?.('skillm:event',onCoreEvent);}catch(e){}
+load().catch(e=>toast('加载失败：'+e.message,true));

@@ -1,0 +1,20 @@
+{
+  "$schema": "https://wails.io/schemas/config.v2.json",
+  "name": "skillm-desktop",
+  "outputfilename": "skillm-desktop",
+  "frontend:install": "",
+  "frontend:build": "",
+  "frontend:dev:watcher": "",
+  "frontend:dev:serverUrl": "",
+  "author": {
+    "name": "skillm",
+    "email": ""
+  },
+  "info": {
+    "companyName": "skillm",
+    "productName": "skillm",
+    "productVersion": "0.2.0",
+    "copyright": "skillm M2",
+    "comments": "Native shell that forwards every action to skillm.exe"
+  }
+}

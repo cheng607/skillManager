@@ -1,0 +1,151 @@
+#!/usr/bin/env bash
+# End-to-end check for the CLI-contract fixes:
+#   1. documented flags (--group/--state/--q, --dry-run, --yes, --help)
+#   2. exit codes (0/1/2/3) match the documentation
+#   3. frontmatter block scalars are folded, nested keys stay nested
+#   4. repo init refuses to use the working directory silently
+#   5. web shell accepts tool adapter show/test like the CLI does
+# Everything runs inside a throwaway LOCALAPPDATA; the real repo is untouched.
+set -u
+
+BIN=${BIN:-/d/project/skillManager/bin}
+SKILLM="$BIN/skillm.exe"
+UI="$BIN/skillmui.exe"
+ROOT=$(mktemp -d) || exit 1
+export LOCALAPPDATA="$ROOT/la"
+mkdir -p "$LOCALAPPDATA"
+pass=0
+fail=0
+
+ck() { # name got want
+  if [ "$2" = "$3" ]; then pass=$((pass + 1)); echo "  ok   $1";
+  else fail=$((fail + 1)); echo "  FAIL $1: got [$2] want [$3]"; fi
+}
+ckc() { # name haystack needle
+  case "$2" in *"$3"*) pass=$((pass + 1)); echo "  ok   $1";;
+    *) fail=$((fail + 1)); echo "  FAIL $1: [$2] does not contain [$3]";; esac
+}
+run() { out=$("$@" 2>/dev/null); rc=$?; }
+jget() { printf '%s' "$1" | python -c "import sys,json;d=json.load(sys.stdin);print(eval('d'+sys.argv[1]))" "$2" 2>/dev/null; }
+
+echo "== 1. help =="
+run "$SKILLM" --help
+ck "skillm --help rc" "$rc" 0
+ckc "help mentions exit codes" "$out" "退出码"
+run "$SKILLM" skill add --help
+ck "skillm skill add --help rc" "$rc" 0
+ckc "command help shows usage" "$out" "skill add <文件夹"
+run "$SKILLM" help exits
+ck "skillm help exits rc" "$rc" 0
+run "$SKILLM" --bogus
+ck "unknown flag rc" "$rc" 2
+
+echo "== 2. repo init safety =="
+mkdir -p "$ROOT/cwd" && cd "$ROOT/cwd" || exit 1
+run "$SKILLM" repo init
+ck "repo init without --path rc" "$rc" 2
+if [ -e "$ROOT/cwd/.skillm" ]; then
+  fail=$((fail + 1)); echo "  FAIL repo init created .skillm in the working directory"
+else pass=$((pass + 1)); echo "  ok   working directory left alone"; fi
+
+R="$ROOT/repo"
+run "$SKILLM" repo init --path "$(cygpath -m "$R")"
+ck "repo init --path rc" "$rc" 0
+mkdir -p "$ROOT/here" && cd "$ROOT/here" || exit 1
+run "$SKILLM" repo init --here
+ck "repo init --here rc" "$rc" 0
+run "$SKILLM" repo init --path "$(cygpath -m "$R")"
+ck "repo re-init rc" "$rc" 0
+
+echo "== 3. frontmatter =="
+mkdir -p "$ROOT/src/deck"
+printf -- '---\nname: deck\ndescription: >-\n  Use this when the user\n  wants a slide deck.\nmetadata:\n  author: me\n---\n# deck\n' > "$ROOT/src/deck/SKILL.md"
+run "$SKILLM" skill add "$(cygpath -m "$ROOT/src/deck")" --yes
+ck "skill add --yes rc" "$rc" 0
+ck "skill add --yes applied" "$(jget "$out" "['data']['applied']")" "True"
+if [ -f "$R/deck/SKILL.md" ]; then pass=$((pass + 1)); echo "  ok   --yes copied the folder into the repo";
+else fail=$((fail + 1)); echo "  FAIL --yes did not copy"; fi
+
+run "$SKILLM" skill list --q deck
+ck "list description folded" "$(jget "$out" "['data']['skills'][0]['description']")" "Use this when the user wants a slide deck."
+run "$SKILLM" skill show deck
+ck "show description folded" "$(jget "$out" "['data']['frontmatter']['description']")" "Use this when the user wants a slide deck."
+ck "nested key kept nested" "$(jget "$out" "['data']['frontmatterTree']['metadata']['author']")" "me"
+ck "nested key not flattened" "$(jget "$out" "['data']['frontmatter'].get('author','')")" ""
+
+echo "== 4. skill list filters =="
+run "$SKILLM" skill new beta --desc "second skill"
+ck "skill new rc" "$rc" 0
+run "$SKILLM" group create 文档
+ck "group create rc" "$rc" 0
+run "$SKILLM" skill set-group beta 文档
+ck "set-group rc" "$rc" 0
+run "$SKILLM" skill disable beta
+ck "disable rc" "$rc" 0
+run "$SKILLM" skill list --group 文档
+ck "filter by group" "$(jget "$out" "['data']['count']")" "1"
+ck "filter keeps total" "$(jget "$out" "['data']['total']")" "2"
+run "$SKILLM" skill list --group 未分组
+ck "filter ungrouped" "$(jget "$out" "['data']['count']")" "1"
+run "$SKILLM" skill list --state off
+ck "filter state off" "$(jget "$out" "['data']['skills'][0]['id']")" "beta"
+run "$SKILLM" skill list --q DECK
+ck "filter query case-insensitive" "$(jget "$out" "['data']['count']")" "1"
+run "$SKILLM" skill list --state sideways
+ck "invalid --state rc" "$rc" 2
+
+echo "== 5. dry-run =="
+run "$SKILLM" skill new ghost --dry-run
+ck "skill new --dry-run rc" "$rc" 0
+ck "dry-run flag" "$(jget "$out" "['data']['dryRun']")" "True"
+ck "dry-run exposes ops" "$(jget "$out" "['data']['ops'].__len__()")" "3"
+if [ -d "$R/ghost" ]; then fail=$((fail + 1)); echo "  FAIL dry-run created the folder";
+else pass=$((pass + 1)); echo "  ok   dry-run wrote nothing"; fi
+mkdir -p "$ROOT/src/copy2" && printf -- '---\nname: copy2\ndescription: c\n---\n' > "$ROOT/src/copy2/SKILL.md"
+run "$SKILLM" skill add "$(cygpath -m "$ROOT/src/copy2")" --dry-run
+ck "skill add --dry-run rc" "$rc" 0
+ck "dry-run has no planId" "$(jget "$out" "d.get('planId','')")" ""
+if [ -d "$R/copy2" ]; then fail=$((fail + 1)); echo "  FAIL dry-run copied";
+else pass=$((pass + 1)); echo "  ok   dry-run left no folder"; fi
+
+echo "== 6. exit codes =="
+run "$SKILLM" skill show nope
+ck "not found rc" "$rc" 1
+run "$SKILLM" skill add "$(cygpath -m "$ROOT/src/copy2")" --yes
+ck "copy import rc" "$rc" 0
+run "$SKILLM" skill add "$(cygpath -m "$ROOT/src/copy2")" --yes
+ck "duplicate import rc (E_PRECHECK_FAILED)" "$rc" 3
+run "$SKILLM" bind apply --plan deadbeef0000
+ck "stale plan rc" "$rc" 3
+run "$SKILLM" tool adapter show workbuddy
+ck "adapter show rc" "$rc" 0
+run "$SKILLM" tool adapter test workbuddy
+ck "adapter test rc" "$rc" 0
+
+echo "== 7. web shell parity =="
+if command -v curl >/dev/null 2>&1; then
+  ADDR=127.0.0.1:17399
+  SKILLM_UI_ADDR="$ADDR" SKILLM_CORE="$SKILLM" "$UI" >"$ROOT/ui.log" 2>&1 &
+  UIPID=$!
+  for _ in $(seq 1 40); do
+    TOKEN=$(grep -o 'bearer token: .*' "$ROOT/ui.log" 2>/dev/null | awk '{print $3}')
+    [ -n "${TOKEN:-}" ] && break
+    sleep 0.25
+  done
+  post() { curl -s -o /dev/null -w '%{http_code}' -X POST "http://$ADDR/api/exec" \
+    -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d "$1"; }
+  ck "web adapter show" "$(post '{"argv":["tool","adapter","show","workbuddy"]}')" "200"
+  ck "web adapter test" "$(post '{"argv":["tool","adapter","test","workbuddy"]}')" "200"
+  ck "web adapter delete still blocked" "$(post '{"argv":["tool","adapter","delete","workbuddy"]}')" "400"
+  ck "web repo init --force still blocked" "$(post '{"argv":["repo","init","--path","D:/x","--force"]}')" "400"
+  kill "$UIPID" 2>/dev/null
+  wait "$UIPID" 2>/dev/null
+else
+  echo "  skip curl not available"
+fi
+
+echo
+echo "passed: $pass  failed: $fail"
+cd /d/project/skillManager 2>/dev/null || cd /
+rm -rf "$ROOT" 2>/dev/null
+[ "$fail" -eq 0 ]

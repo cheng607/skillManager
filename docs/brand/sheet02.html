@@ -1,0 +1,409 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<title>skillm — brand 02</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{background:#0E0F11}
+  :root{
+    --paper:#F4F1EA; --paper2:#ECE7DB; --ink:#16171A; --acc:#E23D1B;
+    --gray:#6F6B62; --line:#DBD5C6; --line-d:#2A2B2E;
+    --sans:"Microsoft YaHei","PingFang SC",-apple-system,sans-serif;
+    --mono:"Consolas","SFMono-Regular",monospace;
+    --serif:Georgia,"Times New Roman",serif;
+  }
+  .page{width:1400px;background:var(--paper);color:var(--ink);font-family:var(--sans);overflow:hidden}
+  .pad{padding-left:100px;padding-right:100px;font-size:13px}
+
+  /* ── 封面：字主导，标只做印记 ── */
+  .cover{position:relative;height:940px;background:#0E0F11;color:var(--paper)}
+  .cover .m{position:absolute;left:100px;right:100px;top:76px;display:flex;justify-content:space-between;align-items:flex-start}
+  .cover .m b{font:600 15px/1 var(--sans);letter-spacing:.34em}
+  .cover .m span{font-family:var(--mono);font-size:10.5px;letter-spacing:.2em;color:#7C776C;text-align:right}
+  .cover h1{position:absolute;left:100px;top:214px;font:700 96px/1.28 var(--sans);letter-spacing:.004em}
+  .cover h1 em{font-style:normal;color:var(--acc)}
+  .cover .lat{position:absolute;left:104px;top:470px;font:italic 400 32px/1 var(--serif);color:#9A9488}
+  .cover .seal{position:absolute;right:100px;top:206px;width:148px;height:148px}
+  .cover .hr{position:absolute;left:100px;right:100px;height:1px;background:#2A2B2E}
+  .cover .hr.acc{background:#E23D1B;height:2px}
+  .cover .col{position:absolute;left:100px;right:100px;top:672px;display:grid;grid-template-columns:repeat(4,1fr);gap:24px}
+  .cover .col div span{display:block;font-family:var(--mono);font-size:9px;letter-spacing:.18em;color:#6C675E;margin-bottom:9px;text-transform:uppercase}
+  .cover .col div b{font-size:13px;font-weight:600;letter-spacing:.01em;color:#E4DFD2}
+  .cover .note{position:absolute;left:100px;bottom:64px;right:100px;display:flex;justify-content:space-between;align-items:flex-end;
+    font-family:var(--mono);font-size:10.5px;letter-spacing:.13em;color:#726D62;line-height:2.1}
+  .cover .note b{color:#CFC8B8;font-weight:400;letter-spacing:.2em}
+
+  /* ── 通用节 ── */
+  .sec{padding-top:80px}
+  .hd{display:flex;align-items:baseline;gap:16px;border-bottom:1px solid var(--line);padding-bottom:12px;margin-bottom:36px}
+  .hd i{font-style:normal;font-family:var(--mono);font-size:10.5px;color:var(--acc);letter-spacing:.14em}
+  .hd b{font-size:20px;font-weight:650;letter-spacing:-.01em}
+  .hd s{text-decoration:none;font-size:11px;color:var(--gray);margin-left:auto;font-family:var(--mono);letter-spacing:.1em}
+
+  /* ── 概念 ── */
+  .concept{display:grid;grid-template-columns:1fr 500px;gap:64px;align-items:center;padding-bottom:24px}
+  .concept .q{font:400 26px/1.8 var(--sans);letter-spacing:.01em}
+  .concept .q b{font-weight:700;background:linear-gradient(transparent 60%, #F3CFC2 60%)}
+  .concept .p{margin-top:24px;font-size:13px;line-height:2.15;color:#4A473F;max-width:600px}
+  .concept .kv{margin-top:32px;display:flex;gap:46px;border-top:1px solid var(--line);padding-top:18px}
+  .concept .kv div span{display:block;font-family:var(--mono);font-size:9.5px;letter-spacing:.12em;color:var(--gray);margin-bottom:6px}
+  .concept .kv div b{font-size:13px;font-weight:650}
+  .fig{background:#fff;border:1px solid var(--line);height:470px;display:grid;place-items:center;position:relative}
+  .fig i{position:absolute;left:14px;top:11px;font-family:var(--mono);font-size:9.5px;color:#B4ADA0;letter-spacing:.1em;font-style:normal}
+  .fig u{position:absolute;left:14px;bottom:11px;text-decoration:none;font-family:var(--mono);font-size:9.5px;color:#B4ADA0;letter-spacing:.1em}
+
+  /* ── 构造 ── */
+  .build{display:grid;grid-template-columns:660px 1fr;gap:54px;padding-bottom:20px}
+  .blueprint{border:1px solid var(--line);background:#fff;line-height:0}
+  .spec table{width:100%;border-collapse:collapse}
+  .spec th,.spec td{text-align:left;padding:9px 0;border-bottom:1px solid var(--line);font-size:12px}
+  .spec th{font-family:var(--mono);font-size:9.5px;letter-spacing:.1em;color:var(--gray);font-weight:400;text-transform:uppercase}
+  .spec td.n{font-family:var(--mono);font-size:11.5px;color:var(--acc)}
+  .spec p{margin-top:20px;font-size:12.5px;line-height:2.1;color:#4A473F}
+  .spec p b{color:var(--ink)}
+
+  /* ── 规则 ── */
+  .rules{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;padding-bottom:10px}
+  .rule{background:#fff;border:1px solid var(--line);padding:15px 15px 17px}
+  .rule .n{font-family:var(--mono);font-size:9.5px;color:var(--acc);letter-spacing:.1em}
+  .rule h4{font-size:13.5px;font-weight:650;margin:7px 0 12px}
+  .rule .pair{display:flex;gap:8px}
+  .rule .cell{flex:1;background:var(--paper2);height:96px;display:grid;place-items:center;position:relative}
+  .rule .cell u{position:absolute;bottom:3px;left:5px;text-decoration:none;font-family:var(--mono);font-size:8.5px;letter-spacing:.1em;color:#9E988B}
+  .rule p{font-size:10.5px;line-height:1.75;color:#6F6B62;margin-top:11px}
+
+  /* ── 尺寸 ── */
+  .scale{background:#fff;border:1px solid var(--line);padding:28px 34px;display:flex;align-items:flex-end;gap:30px}
+  .scale .it{text-align:center}
+  .scale .it u{display:block;text-decoration:none;font-family:var(--mono);font-size:9.5px;color:#9E988B;margin-top:11px;letter-spacing:.06em}
+  .scale .note{margin-left:auto;text-align:right;font-family:var(--mono);font-size:10px;color:#8A8478;line-height:2.1;letter-spacing:.08em}
+  .bars{display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--line);border-top:0}
+  .bars > div{height:56px;padding:0 20px;display:flex;align-items:center;gap:9px;background:#fff}
+  .bars > div + div{border-left:1px solid var(--line)}
+  .bars .lk{font-size:14px;font-weight:650;letter-spacing:-.012em}
+  .bars .sm{font-size:10px;color:var(--gray);margin-left:auto;font-family:var(--mono);letter-spacing:.08em}
+  .bars.dark > div{background:#141518}
+  .bars.dark .lk{color:#F4F1EA}
+
+  /* ── 应用 ── */
+  .apps{background:#111214;color:var(--paper);padding:78px 100px 86px;margin-top:80px}
+  .apps .hd{border-bottom:1px solid var(--line-d)}
+  .apps .hd b{color:var(--paper)}
+  .apps .hd s{color:#6C675E}
+  .appgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:16px}
+  .card{border:1px solid #26272A;padding:16px;display:flex;flex-direction:column;justify-content:space-between;min-height:214px}
+  .card .viz{flex:1;display:grid;place-items:center}
+  .card u{text-decoration:none;font-family:var(--mono);font-size:9.5px;letter-spacing:.1em;color:#6C675E;margin-top:16px;display:block}
+  .win{width:100%;background:#F4F1EA;border-radius:5px;overflow:hidden}
+  .win .tb{height:32px;display:flex;align-items:center;gap:7px;padding:0 10px;border-bottom:1px solid #E3DED1}
+  .win .tb b{font-size:11.5px;font-weight:650;color:#16171A;letter-spacing:-.01em}
+  .win .tb em{font-style:normal;font-size:9.5px;color:#8A8478}
+  .win .row{height:15px;border-bottom:1px solid #EDE9DE;display:flex;align-items:center;gap:6px;padding:0 10px}
+  .win .row s{display:block;text-decoration:none;height:4px;background:#D9D3C5;border-radius:2px}
+  .win.dk{background:#1B1C1F}
+  .win.dk .tb{border-color:#2C2D31}
+  .win.dk .tb b{color:#F4F1EA}
+  .win.dk .row{border-color:#26272B}
+  .win.dk .row s{background:#3A3B40}
+
+  /* ── 字标 / 色 ── */
+  .lock{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:34px}
+  .lock .box{border:1px solid var(--line);background:#fff;height:150px;display:flex;align-items:flex-end;justify-content:center;gap:13px;position:relative;padding-bottom:56px}
+  .lock .box u{position:absolute;left:14px;top:10px;text-decoration:none;font-family:var(--mono);font-size:9.5px;letter-spacing:.1em;color:#B4ADA0}
+  .lock .wm{font-size:36px;line-height:1;font-weight:650;letter-spacing:-.028em;padding-bottom:-2px}
+  .lock .box.dk{background:#141518;border-color:#26272A}
+  .cf{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:14px}
+  .cf div{border:1px solid var(--line);background:#fff}
+  .cf i{display:block;height:84px}
+  .cf span{display:block;padding:10px 12px;font-family:var(--mono);font-size:9.5px;letter-spacing:.06em;color:#4A473F}
+  .cf span b{display:block;font-family:var(--sans);font-size:12.5px;font-weight:650;color:var(--ink);letter-spacing:0;margin-bottom:3px}
+  .foot{display:flex;justify-content:space-between;padding:26px 100px 44px;border-top:1px solid var(--line);margin-top:76px;
+    font-family:var(--mono);font-size:10px;letter-spacing:.1em;color:#9E988B}
+</style></head><body>
+<div class="page">
+
+  <!-- 封面 -->
+  <div class="cover">
+    <div class="m"><b>SKILLM</b><span>BRAND 02 · MARK<br>2026.12</span></div>
+    <svg class="seal" viewBox="0 0 100 100">
+      <rect x="5.665" y="24.274" width="12" height="56" rx="1.2" fill="#F4F1EA"/><rect x="20.065" y="18.274" width="7" height="62" rx="1.2" fill="#F4F1EA"/><rect x="29.465" y="28.274" width="13.5" height="52" rx="1.2" fill="#F4F1EA"/><rect x="45.365" y="22.274" width="8" height="58" rx="1.2" fill="#F4F1EA"/><rect x="55.765" y="26.274" width="11" height="54" rx="1.2" fill="#F4F1EA"/><rect x="68.965" y="24.274" width="12" height="56" rx="1.2" fill="#E23D1B" transform="rotate(14 74.965 80.274)"/>
+    </svg>
+    <h1>一份内容，<br>多个工具<em>共用</em>。</h1>
+    <div class="lat">One shelf, many readers.</div>
+    <div class="hr" style="top:596px"></div>
+    <div class="hr acc" style="top:600px;right:1096px"></div>
+    <div class="col">
+      <div><span>Project</span><b>skillm · skill 仓库</b></div>
+      <div><span>Category</span><b>本地 skill 仓库 / Wails 桌面端</b></div>
+      <div><span>Method</span><b>书脊 THE SPINES</b></div>
+      <div><span>Doc</span><b>02 / 概念方案</b></div>
+    </div>
+    <div class="note">
+      <div><b>书脊 / THE SPINES</b><br>五本在架，第六本倾出 14°——只有它着色。<br>那一本，就是你此刻正在用的工具。</div>
+      <div style="text-align:right">MARK 100×100<br>BASELINE 86 · R 1.2</div>
+    </div>
+  </div>
+
+  <!-- 01 概念 -->
+  <div class="sec pad">
+    <div class="hd"><i>01</i><b>概念</b><s>WHAT THE MARK SAYS</s></div>
+    <div class="concept">
+      <div>
+        <div class="q">skill 不该是散落在四个工具目录里的四份副本。<br>它应该<em>立在架上</em>：写一次，<b>谁要用谁来取</b>。</div>
+        <div class="p">书脊是这产品最朴素的一张剖面：一个仓库的宽度，由里面每一份 skill 的厚度拼成。宽窄不一才是真书架；
+          等宽等高，那是柱状图。<br>
+          而倾斜、并且只有它一个着色，是因为任何时刻只有一个 skill 正在被使用——其余安静立在架上，随时可被取走。</div>
+        <div class="kv">
+          <div><span>KEYWORD 01</span><b>立 · 在架</b></div>
+          <div><span>KEYWORD 02</span><b>倾 · 被取用</b></div>
+          <div><span>KEYWORD 03</span><b>朱 · 只此一份</b></div>
+        </div>
+      </div>
+      <div class="fig">
+        <i>MARK · 100 × 100</i>
+        <svg width="340" height="340" viewBox="0 0 100 100">
+          <rect x="5.6653" y="24.2742" width="12" height="56" rx="1.2" fill="#16171A"/>
+          <rect x="20.0653" y="18.2742" width="7" height="62" rx="1.2" fill="#16171A"/>
+          <rect x="29.4653" y="28.2742" width="13.5" height="52" rx="1.2" fill="#16171A"/>
+          <rect x="45.3653" y="22.2742" width="8" height="58" rx="1.2" fill="#16171A"/>
+          <rect x="55.7653" y="26.2742" width="11" height="54" rx="1.2" fill="#16171A"/>
+          <rect x="68.9653" y="24.2742" width="12" height="56" rx="1.2" fill="#E23D1B" transform="rotate(14 74.9653 80.2742)"/>
+        </svg>
+        <u>6 SPINES · 5 ON SHELF · 1 LEANING · 1 COLOR</u>
+      </div>
+    </div>
+  </div>
+
+  <!-- 02 构造 -->
+  <div class="sec pad">
+    <div class="hd"><i>02</i><b>构造</b><s>GRID 5 · BASELINE 86 · R 1.2</s></div>
+    <div class="build">
+      <div class="blueprint" id="bp"></div>
+      <div class="spec">
+        <table>
+          <tr><th>书脊</th><th>宽</th><th>高</th><th>间隙</th></tr>
+          <tr><td>01</td><td class="n">12</td><td class="n">56</td><td class="n">2.4</td></tr>
+          <tr><td>02</td><td class="n">7</td><td class="n">62</td><td class="n">2.4</td></tr>
+          <tr><td>03</td><td class="n">13.5</td><td class="n">52</td><td class="n">2.4</td></tr>
+          <tr><td>04</td><td class="n">8</td><td class="n">58</td><td class="n">2.4</td></tr>
+          <tr><td>05</td><td class="n">11</td><td class="n">54</td><td class="n">2.2</td></tr>
+          <tr><td>06 &nbsp;倾出</td><td class="n">12</td><td class="n">56</td><td class="n">14°</td></tr>
+        </table>
+        <p><b>共基线。</b>六根底边落在同一条 86 上，倾出的那本绕底边中点转 14°——它最先着地，不是浮在空中。</p>
+        <p><b>不等宽。</b>12 / 7 / 13.5 / 8 / 11 / 12，没有任何一根是另一根的整数倍。等宽会让整枚标退回成柱状图。</p>
+        <p><b>锐角。</b>R 一律 1.2。圆角一大，书脊就退化成胶囊，这枚标会立刻变成一枚普通 UI 图标。</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- 03 规则 -->
+  <div class="sec pad">
+    <div class="hd"><i>03</i><b>六条不可破</b><s>违反任意一条，这枚标就不成立</s></div>
+    <div class="rules" id="rules"></div>
+  </div>
+
+  <!-- 04 尺寸 -->
+  <div class="sec pad">
+    <div class="hd"><i>04</i><b>尺寸阶梯</b><s>42px 为界：以下换简版</s></div>
+    <div class="scale" id="scale"></div>
+    <div class="bars">
+      <div><svg width="24" height="24" viewBox="0 0 100 100"><rect x="12.6" y="26.03" width="20" height="54" rx="1.5" fill="#16171A"/><rect x="37.6" y="18.03" width="12" height="62" rx="1.5" fill="#16171A"/><rect x="57.6" y="22.03" width="16" height="58" rx="1.5" fill="#E23D1B" transform="rotate(14 65.6 80.03)"/></svg>
+        <span class="lk">skillm</span><span class="sm">26px 顶栏 · 简版</span></div>
+      <div><svg width="24" height="24" viewBox="0 0 100 100"><rect x="12.6" y="26.03" width="20" height="54" rx="1.5" fill="#F4F1EA"/><rect x="37.6" y="18.03" width="12" height="62" rx="1.5" fill="#F4F1EA"/><rect x="57.6" y="22.03" width="16" height="58" rx="1.5" fill="#E23D1B" transform="rotate(14 65.6 80.03)"/></svg>
+        <span class="lk">skillm</span><span class="sm">26px 深色 · 反白</span></div>
+    </div>
+  </div>
+
+  <!-- 05 应用 -->
+  <div class="apps">
+    <div class="hd"><i>05</i><b>应用</b><s>桌面 / 顶栏 / 标签页 / 空状态</s></div>
+    <div class="appgrid">
+      <div class="card">
+        <div class="viz"><img src="file:///D:/project/skillManager/web/logo.svg" width="118" height="118"></div>
+        <u>01 桌面图标 104</u>
+      </div>
+      <div class="card">
+        <div class="viz">
+          <div class="win">
+            <div class="tb"><svg width="17" height="17" viewBox="0 0 100 100"><rect x="12.6" y="26.03" width="20" height="54" rx="1.5" fill="#16171A"/><rect x="37.6" y="18.03" width="12" height="62" rx="1.5" fill="#16171A"/><rect x="57.6" y="22.03" width="16" height="58" rx="1.5" fill="#E23D1B" transform="rotate(14 65.6 80.03)"/></svg>
+              <b>skillm</b><em>仓库</em></div>
+            <div class="row"><s style="width:26%"></s><s style="width:14%;background:#E6E1D4"></s></div>
+            <div class="row"><s style="width:34%"></s></div>
+            <div class="row"><s style="width:20%"></s><s style="width:22%;background:#E6E1D4"></s></div>
+          </div>
+        </div>
+        <u>02 顶栏 · 浅色</u>
+      </div>
+      <div class="card">
+        <div class="viz">
+          <div class="win dk">
+            <div class="tb"><svg width="17" height="17" viewBox="0 0 100 100"><rect x="12.6" y="26.03" width="20" height="54" rx="1.5" fill="#F4F1EA"/><rect x="37.6" y="18.03" width="12" height="62" rx="1.5" fill="#F4F1EA"/><rect x="57.6" y="22.03" width="16" height="58" rx="1.5" fill="#E23D1B" transform="rotate(14 65.6 80.03)"/></svg>
+              <b>skillm</b><em>仓库</em></div>
+            <div class="row"><s style="width:26%"></s><s style="width:14%;background:#3A3B40"></s></div>
+            <div class="row"><s style="width:34%"></s></div>
+            <div class="row"><s style="width:20%"></s><s style="width:22%;background:#3A3B40"></s></div>
+          </div>
+        </div>
+        <u>03 顶栏 · 深色反白</u>
+      </div>
+      <div class="card">
+        <div class="viz">
+          <div style="background:#F4F1EA;border-radius:6px;padding:8px 11px;display:flex;align-items:center;gap:6px">
+            <svg width="12" height="12" viewBox="0 0 100 100"><rect x="5.665" y="24.274" width="12" height="56" rx="1.2" fill="#16171A"/><rect x="20.065" y="18.274" width="7" height="62" rx="1.2" fill="#16171A"/><rect x="29.465" y="28.274" width="13.5" height="52" rx="1.2" fill="#16171A"/><rect x="45.365" y="22.274" width="8" height="58" rx="1.2" fill="#16171A"/><rect x="55.765" y="26.274" width="11" height="54" rx="1.2" fill="#16171A"/><rect x="68.965" y="24.274" width="12" height="56" rx="1.2" fill="#E23D1B" transform="rotate(14 74.965 80.274)"/></svg>
+            <span style="font-size:9px;color:#16171A;letter-spacing:-.01em">skillm — 仓库</span>
+          </div>
+        </div>
+        <u>04 浏览器标签 12px</u>
+      </div>
+    </div>
+    <div class="appgrid" style="grid-template-columns:1fr 1fr;margin-top:16px">
+      <div class="card" style="min-height:252px">
+        <div class="viz" id="empty"></div>
+        <u>05 空状态：书脊还没立起来，位置先留着</u>
+      </div>
+      <div class="card" style="min-height:252px">
+        <div class="viz" id="pattern"></div>
+        <u>06 图形语言：书脊可一直排下去，一格一份 skill</u>
+      </div>
+    </div>
+  </div>
+
+  <!-- 06 字标 -->
+  <div class="sec pad">
+    <div class="hd"><i>06</i><b>锁定组合</b><s>MARK + WORDMARK</s></div>
+    <div class="lock">
+      <div class="box"><u>HORIZONTAL · 标 46px / 字 36px / 间距 13 · 底边对齐</u>
+        <svg width="46" height="46" viewBox="0 0 100 100"><rect x="5.665" y="24.274" width="12" height="56" rx="1.2" fill="#16171A"/><rect x="20.065" y="18.274" width="7" height="62" rx="1.2" fill="#16171A"/><rect x="29.465" y="28.274" width="13.5" height="52" rx="1.2" fill="#16171A"/><rect x="45.365" y="22.274" width="8" height="58" rx="1.2" fill="#16171A"/><rect x="55.765" y="26.274" width="11" height="54" rx="1.2" fill="#16171A"/><rect x="68.965" y="24.274" width="12" height="56" rx="1.2" fill="#E23D1B" transform="rotate(14 74.965 80.274)"/></svg>
+        <span class="wm">skillm</span></div>
+      <div class="box dk"><u>ON DARK · 反白 + 朱红</u>
+        <svg width="46" height="46" viewBox="0 0 100 100"><rect x="9.58" y="24.21" width="15" height="56" rx="1.2" fill="#F4F1EA"/><rect x="27.58" y="18.21" width="9" height="62" rx="1.2" fill="#F4F1EA"/><rect x="40.58" y="28.21" width="16" height="52" rx="1.2" fill="#F4F1EA"/><rect x="63.58" y="22.21" width="13" height="58" rx="1.2" fill="#E23D1B" transform="rotate(14 70.08 80.21)"/></svg>
+        <span class="wm" style="color:#F4F1EA">skillm</span></div>
+    </div>
+    <div class="cf">
+      <div><i style="background:#F4F1EA;border-bottom:1px solid var(--line)"></i><span><b>纸 PAPER</b>#F4F1EA · 底</span></div>
+      <div><i style="background:#16171A"></i><span><b>墨 INK</b>#16171A · 结构</span></div>
+      <div><i style="background:#E23D1B"></i><span><b>朱 VERMILION</b>#E23D1B · 只给被取用</span></div>
+      <div><i style="background:#6F6B62"></i><span><b>石墨 GRAPHITE</b>#6F6B62 · 次级</span></div>
+    </div>
+    <div class="foot">
+      <span>SKILLM · 书脊 THE SPINES · BRAND 02</span>
+      <span>一条母题 · 六条规矩 · 一个矢量源</span>
+    </div>
+  </div>
+</div>
+
+<script>
+/* 构造图：5 单位网格 + 尺寸标注 */
+(function(){
+  var W=660,H=560, vb={x:4,y:12,w:92,h:80}, k=W/vb.w, g='';
+  for(var i=0;i<=19;i++){
+    g+='<line x1="'+(i*5-vb.x)*k+'" y1="0" x2="'+(i*5-vb.x)*k+'" y2="'+H+'" stroke="#F0ECE1" stroke-width="1"/>';
+  }
+  for(var j=0;j<=17;j++){
+    var Y=12+j*5;
+    g+='<line x1="0" y1="'+((Y-vb.y)*k)+'" x2="'+W+'" y2="'+((Y-vb.y)*k)+'" stroke="#F0ECE1" stroke-width="1"/>';
+  }
+  var SHELF=[[5.665,24.274,12,56],[20.065,18.274,7,62],[29.465,28.274,13.5,52],[45.365,22.274,8,58],[55.765,26.274,11,54]];
+  var LN=[68.965,24.274,12,56];
+  var cx=(74.965-vb.x)*k, cy=(80.274-vb.y)*k;
+  SHELF.forEach(function(s){
+    var x=s[0],y=s[1],w=s[2],h=s[3];
+    g+='<rect x="'+((x-vb.x)*k)+'" y="'+((y-vb.y)*k)+'" width="'+(w*k)+'" height="'+(h*k)+'" fill="none" stroke="#E23D1B" stroke-opacity=".5" stroke-width="1" stroke-dasharray="4 3"/>';
+    g+='<text x="'+((x+w/2-vb.x)*k)+'" y="'+((y-vb.y)*k-6)+'" fill="#E23D1B" font-family="Consolas" font-size="11" text-anchor="middle">'+w+'</text>';
+  });
+  g+='<rect x="'+((LN[0]-vb.x)*k)+'" y="'+((LN[1]-vb.y)*k)+'" width="'+(LN[2]*k)+'" height="'+(LN[3]*k)+'" fill="none" stroke="#E23D1B" stroke-opacity=".5" stroke-width="1" stroke-dasharray="4 3" transform="rotate(14 '+cx+' '+cy+')"/>';
+  g+='<line x1="0" y1="'+((86-vb.y)*k)+'" x2="'+W+'" y2="'+((86-vb.y)*k)+'" stroke="#16171A" stroke-opacity=".45" stroke-width="1"/>';
+  g+='<text x="8" y="'+((86-vb.y)*k-7)+'" fill="#16171A" font-family="Consolas" font-size="10" letter-spacing="1">BASELINE 86</text>';
+  var A=14*Math.PI/180, R1=cy-70;
+  var ex=cx+R1*Math.sin(A), ey=cy-R1*Math.cos(A);
+  g+='<line x1="'+cx+'" y1="'+cy+'" x2="'+cx+'" y2="'+(cy-R1)+'" stroke="#16171A" stroke-opacity=".3" stroke-width="1" stroke-dasharray="3 3"/>';
+  g+='<line x1="'+cx+'" y1="'+cy+'" x2="'+ex+'" y2="'+ey+'" stroke="#E23D1B" stroke-opacity=".55" stroke-width="1" stroke-dasharray="3 3"/>';
+  g+='<path d="M '+cx+' '+(cy-R1)+' A '+R1+' '+R1+' 0 0 1 '+ex+' '+ey+'" fill="none" stroke="#E23D1B" stroke-width="1"/>';
+  g+='<text x="'+(cx+R1*Math.sin(A/2)+10)+'" y="'+(cy-R1*Math.cos(A/2)-6)+'" fill="#E23D1B" font-family="Consolas" font-size="11">14&#176;</text>';
+  g+='<circle cx="'+cx+'" cy="'+cy+'" r="3.2" fill="#E23D1B"/>';
+  SHELF.forEach(function(s){
+    g+='<rect x="'+((s[0]-vb.x)*k)+'" y="'+((s[1]-vb.y)*k)+'" width="'+(s[2]*k)+'" height="'+(s[3]*k)+'" rx="'+(1.2*k)+'" fill="#16171A"/>';
+  });
+  g+='<rect x="'+((LN[0]-vb.x)*k)+'" y="'+((LN[1]-vb.y)*k)+'" width="'+(LN[2]*k)+'" height="'+(LN[3]*k)+'" rx="'+(1.2*k)+'" fill="#E23D1B" transform="rotate(14 '+cx+' '+cy+')"/>';
+  document.getElementById('bp').innerHTML='<svg width="'+W+'" height="'+H+'" viewBox="0 0 '+W+' '+H+'">'+g+'</svg>';
+})();
+
+/* 六条规矩 */
+(function(){
+  function spine(o){
+    o=o||{};
+    var r=o.r===undefined?1.2:o.r, lean=o.lean===undefined?14:o.lean;
+    var W=o.w||[12,7,13.5,8,11,12];
+    var H=[56,62,52,58,54,56];
+    var GAP=[2.4,2.4,2.4,2.4,o.gapLast===undefined?2.2:o.gapLast];
+    var ink=o.grad?'url(#g1)':'#16171A', acc='#E23D1B';
+    var total=0;
+    W.forEach(function(w,i){total+=w; if(i<GAP.length)total+=GAP[i];});
+    var x=(100-total-13.5)/2, g=o.grad?'<defs><linearGradient id="g1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4A4A55"/><stop offset="1" stop-color="#0B0B0E"/></linearGradient></defs>':'';
+    for(var i=0;i<W.length;i++){
+      var last=(i===W.length-1);
+      var rect='<rect x="'+x.toFixed(2)+'" y="'+(86-H[i])+'" width="'+W[i]+'" height="'+H[i]+'" rx="'+r+'" fill="'+(last?acc:(o.accAll?acc:ink))+'"/>';
+      g+= last ? '<g transform="rotate('+lean+' '+(x+W[i]/2)+' 86)">'+rect+'</g>' : rect;
+      x+=W[i]+(GAP[i]||2.4);
+    }
+    return '<svg width="84" height="84" viewBox="0 0 100 100">'+g+'</svg>';
+  }
+  var rows=[
+    {n:'R1',t:'锐角',ok:spine(),no:spine({r:13}),p:'R=1.2。圆角超过书脊宽的 1/8，就成了胶囊。'},
+    {n:'R2',t:'共基线',ok:spine(),no:spine({lean:34}),p:'底边同一条线，倾角不超过 16°。再大就成了随手一放。'},
+    {n:'R3',t:'不等宽',ok:spine(),no:spine({w:[10,10,10,10,10,10]}),p:'12/7/13.5/8/11/12。等宽即柱状图——最容易搞坏的一处。'},
+    {n:'R4',t:'只一处朱',ok:spine(),no:spine({accAll:true}),p:'颜色只标"正在用的那一个"。多一处，含义就散了。'},
+    {n:'R5',t:'无渐变无影',ok:spine(),no:spine({grad:true}),p:'纯平色。渐变、投影、内发光一律不许。'},
+    {n:'R6',t:'缝不叠靠',ok:spine(),no:spine({gapLast:-2.4}),p:'倾出前留 2.2。为省宽度让它压在邻居身上，大尺寸下会黏成一块。'}
+  ];
+  document.getElementById('rules').innerHTML=rows.map(function(r){
+    return '<div class="rule"><div class="n">'+r.n+'</div><h4>'+r.t+'</h4>'+
+      '<div class="pair"><div class="cell">'+r.ok+'<u>成立</u></div>'+
+      '<div class="cell" style="background:#F7E9E4;filter:'+(r.n==='R5'?'drop-shadow(0 5px 6px rgba(0,0,0,.45))':'none')+'">'+r.no+'<u style="color:#B4553C">不成立</u></div></div>'+
+      '<p>'+r.p+'</p></div>';
+  }).join('');
+})();
+
+/* 尺寸阶梯 */
+(function(){
+  function plate(s){return '<img src="file:///D:/project/skillManager/web/logo.svg" width="'+s+'" height="'+s+'" style="display:block;margin:0 auto">';}
+  function mark(s){var src = s>=48 ? 'dist/mark.svg' : 'dist/mark-icon.svg';
+    return '<img src="'+src+'" width="'+s+'" height="'+s+'" style="display:block;margin:0 auto">';}
+  function icon(s,rev){var c=rev?'#F4F1EA':'#16171A';return '<svg width="'+s+'" height="'+s+'" viewBox="0 0 100 100"><rect x="12.6" y="26.03" width="20" height="54" rx="1.5" fill="'+c+'"/><rect x="37.6" y="18.03" width="12" height="62" rx="1.5" fill="'+c+'"/><rect x="57.6" y="22.03" width="16" height="58" rx="1.5" fill="#E23D1B" transform="rotate(14 65.6 80.03)"/></svg>';}
+  function full(s){return '<svg width="'+s+'" height="'+s+'" viewBox="0 0 100 100"><rect x="5.665" y="24.274" width="12" height="56" rx="1.2" fill="#16171A"/><rect x="20.065" y="18.274" width="7" height="62" rx="1.2" fill="#16171A"/><rect x="29.465" y="28.274" width="13.5" height="52" rx="1.2" fill="#16171A"/><rect x="45.365" y="22.274" width="8" height="58" rx="1.2" fill="#16171A"/><rect x="55.765" y="26.274" width="11" height="54" rx="1.2" fill="#16171A"/><rect x="68.965" y="24.274" width="12" height="56" rx="1.2" fill="#E23D1B" transform="rotate(14 74.965 80.274)"/></svg>';}
+  document.getElementById('scale').innerHTML=
+    '<div class="it">'+plate(104)+'<u>104 桌面</u></div>'+
+    '<div class="it">'+full(64)+'<u>64 完整版</u></div>'+
+    '<div class="it">'+full(48)+'<u>48</u></div>'+
+    '<div class="it">'+full(42)+'<u>42 下限</u></div>'+
+    '<div class="it">'+icon(32)+'<u>32 简版</u></div>'+
+    '<div class="it">'+icon(24)+'<u>24</u></div>'+
+    '<div class="it">'+icon(16)+'<u>16</u></div>'+
+    '<div class="note">≥42px 完整版（五本 + 一倾出）<br>&le;32px 简版（两本 + 一倾出）<br>简版笔画加粗，缝放大到 5 / 8</div>';
+})();
+
+/* 空状态 + 图形语言 */
+(function(){
+  document.getElementById('empty').innerHTML=
+    '<div style="text-align:center">'+
+    '<svg width="230" height="150" viewBox="0 0 230 150">'+
+      '<line x1="14" y1="126" x2="216" y2="126" stroke="#CFC8B8" stroke-width="2"/>'+
+      '<g fill="none" stroke="#CFC8B8" stroke-width="1.2" stroke-dasharray="4 4">'+
+        '<rect x="26" y="40" width="34" height="86"/><rect x="61" y="46" width="16" height="80"/>'+
+        '<rect x="79" y="34" width="40" height="92"/><rect x="121" y="44" width="22" height="82"/>'+
+        '<rect x="145" y="38" width="36" height="88"/><rect x="183" y="50" width="20" height="76"/></g>'+
+      '<text x="115" y="143" fill="#A29B8C" font-family="Consolas" font-size="8" text-anchor="middle" letter-spacing="2">EMPTY SHELF</text>'+
+    '</svg></div>';
+
+  var w=[52,26,68,32,44,60,28,50], h=[126,118,134,122,116,132,124,130], x=0, out=[];
+  w.forEach(function(ww,i){
+    var hh=h[i];
+    out.push('<rect x="'+x+'" y="'+(150-hh)+'" width="'+ww+'" height="'+hh+'" fill="'+(i===5?'#E23D1B':'#F4F1EA')+'"/>');
+    x+=ww+2;
+  });
+  document.getElementById('pattern').innerHTML=
+    '<svg width="100%" height="150" viewBox="0 0 '+x+' 150" preserveAspectRatio="xMidYEnd meet">'+out.join('')+
+    '<rect x="0" y="150" width="'+x+'" height="2" fill="#43403A"/></svg>'+
+    '<div style="font-family:var(--mono);font-size:9px;color:#6C675E;letter-spacing:.16em;margin-top:10px;text-align:center">1 格 = 1 个 skill · 朱色那一格是当前在用</div>';
+})();
+</script>
+</body></html>

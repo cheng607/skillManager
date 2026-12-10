@@ -1,0 +1,1292 @@
+// Package engine implements the core commands. Every filesystem mutation goes
+// through plan -> apply -> verify -> commit with a checkpoint.
+package engine
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+
+	"skillm/internal/adapter"
+	"skillm/internal/frontmatter"
+	"skillm/internal/hash"
+	"skillm/internal/model"
+	"skillm/internal/store"
+	"skillm/internal/util"
+	"skillm/internal/wop"
+)
+
+// BizError is a blocking, coded error. Warnings never use this type.
+type BizError struct {
+	Code string
+	Msg  string
+	Path string
+	Hint string
+}
+
+func (e *BizError) Error() string { return e.Code + ": " + e.Msg }
+
+func errf(code, format string, args ...any) *BizError {
+	return &BizError{Code: code, Msg: fmt.Sprintf(format, args...)}
+}
+
+// Engine is the stateless command dispatcher; state lives in Store.
+type Engine struct {
+	Store     *store.Store
+	Emit      func(string)
+	EmitEvent func(map[string]any)
+	TaskID    string
+
+	// DryRun makes every command run its real validation and operation
+	// building but stop before the first byte reaches the disk. Preview holds
+	// what would have been done, so the CLI can show it.
+	DryRun  bool
+	Preview *model.Plan
+}
+
+// New opens machine state and wires progress logging to stderr by default.
+func New(emit func(string)) (*Engine, error) {
+	s, err := store.Open()
+	if err != nil {
+		return nil, err
+	}
+	if emit == nil {
+		emit = func(string) {}
+	}
+	return &Engine{Store: s, Emit: emit, EmitEvent: func(map[string]any) {}}, nil
+}
+
+func (e *Engine) log(msg string) {
+	e.Emit(msg)
+}
+
+// emitEvent sends a structured NDJSON event to the shell. Shells may ignore
+// it; the single JSON result on stdout is always authoritative.
+func (e *Engine) emitEvent(ev map[string]any) {
+	if e.EmitEvent == nil {
+		return
+	}
+	if _, ok := ev["taskId"]; !ok {
+		ev["taskId"] = e.TaskID
+	}
+	e.EmitEvent(ev)
+}
+
+// ---------------------------------------------------------------- repo
+
+// RepoInit initializes D:/skills (or --path) without touching existing content.
+func (e *Engine) RepoInit(path string, force bool) (map[string]any, error) {
+	if strings.TrimSpace(path) == "" {
+		// Never fall back to the working directory: running this by accident in
+		// a project folder used to turn it into a repository with no prompt.
+		be := errf("E_USAGE", "repo init 需要显式路径")
+		be.Hint = "传 --path <目录>；要在当前目录初始化请加 --here"
+		return nil, be
+	}
+	p, err := util.Abs(path)
+	if err != nil {
+		return nil, errf("E_USAGE", "invalid path %q: %v", path, err)
+	}
+	identity := filepath.Join(p, ".skillm", "repo.json")
+	if _, err := os.Stat(identity); err == nil && !force {
+		r, _ := e.Store.LoadRepo(p)
+		// Already a repository: the only thing `repo init --path` can still mean
+		// is "make it the active one". Silently keeping the old config was how a
+		// later `skill add` ended up writing into a different repo than the path
+		// the operator just passed in.
+		switched, err := e.activateRepo(p)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"path": p, "id": r.ID, "alreadyInitialized": true, "switched": switched}, nil
+	}
+	if fi, err := os.Stat(p); err == nil && !fi.IsDir() {
+		return nil, errf("E_USAGE", "%s exists but is not a directory", p)
+	}
+
+	r := model.Repo{Schema: 1, ID: util.ShortID(), CreatedAt: util.Now()}
+	m := model.Meta{Schema: 1, Skills: map[string]model.SkillMeta{}, Groups: []model.Group{}}
+	c, err := e.Store.LoadConfig()
+	if err != nil {
+		return nil, err
+	}
+	c.RepoPath = p
+	repoBytes, _ := jsonBytes(&r)
+	metaBytes, _ := jsonBytes(&m)
+	cfgBytes, _ := jsonBytes(c)
+
+	_, err = e.applyImmediate("repo.init", "初始化仓库 "+p, func(backupDir string) ([]model.WriteOp, error) {
+		stateDir := filepath.Join(p, ".skillm")
+		write := func(path, content, name string, newFile bool) model.WriteOp {
+			op := model.WriteOp{Op: "file.write", Path: path, Content: content, Note: name}
+			if newFile {
+				op.Precheck.NotExists = true
+			} else {
+				op.Backup = &model.BackupInfo{From: path, To: filepath.Join(backupDir, name+".bak")}
+			}
+			return op
+		}
+		ops := []model.WriteOp{{Op: "mkdir", Path: stateDir}}
+		ops = append(ops,
+			write(identity, string(repoBytes), "repo.json", !force),
+			write(filepath.Join(stateDir, "meta.json"), string(metaBytes), "meta.json", !force),
+			write(filepath.Join(stateDir, ".gitignore"), "*.tmp\n*.log\n", "gitignore", !force),
+		)
+		if _, statErr := os.Stat(e.Store.ConfigPath); statErr == nil {
+			ops = append(ops, write(e.Store.ConfigPath, string(cfgBytes), "config.json", false))
+		} else {
+			ops = append(ops, write(e.Store.ConfigPath, string(cfgBytes), "config.json", true))
+		}
+		return ops, nil
+	}, func() error {
+		got, err := e.Store.LoadConfig()
+		if err != nil || !util.SamePath(got.RepoPath, p) {
+			return errf("E_VERIFY_FAILED", "config does not point at the new repository")
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"path": p, "id": r.ID, "alreadyInitialized": false}, nil
+}
+
+// activateRepo points config.json at an existing repository. It is a no-op when
+// the config already points there, and goes through the write protocol (backup
+// + checkpoint) when it does not.
+func (e *Engine) activateRepo(p string) (bool, error) {
+	c, err := e.Store.LoadConfig()
+	if err != nil {
+		return false, err
+	}
+	if util.SamePath(c.RepoPath, p) {
+		return false, nil
+	}
+	c.RepoPath = p
+	cfgBytes, err := jsonBytes(c)
+	if err != nil {
+		return false, err
+	}
+	_, err = e.applyImmediate("repo.activate", "切换活动仓库 "+p, func(backupDir string) ([]model.WriteOp, error) {
+		op := model.WriteOp{Op: "file.write", Path: e.Store.ConfigPath, Content: string(cfgBytes), Note: "config.json → " + p}
+		if _, statErr := os.Stat(e.Store.ConfigPath); statErr == nil {
+			op.Backup = &model.BackupInfo{From: e.Store.ConfigPath, To: filepath.Join(backupDir, "config.json")}
+		} else {
+			op.Precheck.NotExists = true
+		}
+		return []model.WriteOp{op}, nil
+	}, func() error {
+		got, err := e.Store.LoadConfig()
+		if err != nil || !util.SamePath(got.RepoPath, p) {
+			return errf("E_VERIFY_FAILED", "config does not point at %s", p)
+		}
+		return nil
+	})
+	if err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// RepoInfo reports path, skill count, byte size and ledger count.
+func (e *Engine) RepoInfo() (map[string]any, error) {
+	p, err := e.Store.RepoPath()
+	if err != nil {
+		return nil, err
+	}
+	r, err := e.Store.LoadRepo(p)
+	if err != nil {
+		return nil, err
+	}
+	skills, _ := e.skillDirs(p)
+	var bytes int64
+	for _, s := range skills {
+		filepath.WalkDir(filepath.Join(p, s), func(_ string, d os.DirEntry, err error) error {
+			if err == nil && !d.IsDir() {
+				if fi, e2 := d.Info(); e2 == nil {
+					bytes += fi.Size()
+				}
+			}
+			return nil
+		})
+	}
+	l, err := e.Store.LoadLedger()
+	if err != nil {
+		return nil, err
+	}
+	_, gitErr := os.Stat(filepath.Join(p, ".git"))
+	return map[string]any{
+		"path": p, "id": r.ID, "createdAt": r.CreatedAt,
+		"skillCount": len(skills), "bytes": bytes,
+		"git": gitErr == nil, "bindings": len(l.Entries),
+	}, nil
+}
+
+func (e *Engine) skillDirs(repoPath string) ([]string, error) {
+	entries, err := os.ReadDir(repoPath)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, en := range entries {
+		if !en.IsDir() || strings.HasPrefix(en.Name(), ".") {
+			continue
+		}
+		if _, err := os.Stat(filepath.Join(repoPath, en.Name(), ".skillm-skip")); err == nil {
+			continue
+		}
+		out = append(out, en.Name())
+	}
+	sort.Strings(out)
+	return out, nil
+}
+
+// ---------------------------------------------------------------- skill
+
+// SkillListFilter mirrors the documented `skill list` flags. An empty filter
+// lists everything.
+type SkillListFilter struct {
+	Group string // exact group name; "未分组"/"ungrouped"/"null" selects ungrouped
+	State string // on|off|"" (enabled / disabled / both)
+	Query string // case-insensitive match on id, description or tags
+}
+
+// SkillList merges the filesystem (truth of existence) with meta.json (truth
+// of metadata), auto-healing missing metadata entries.
+func (e *Engine) SkillList() (map[string]any, error) {
+	return e.SkillListFiltered(SkillListFilter{})
+}
+
+// SkillListFiltered is SkillList with the CLI/UI filters applied. Filtering
+// happens after the join so `total` still reports the repo size.
+func (e *Engine) SkillListFiltered(f SkillListFilter) (map[string]any, error) {
+	p, err := e.Store.RepoPath()
+	if err != nil {
+		return nil, err
+	}
+	meta, err := e.Store.LoadMeta(p)
+	if err != nil {
+		return nil, err
+	}
+	l, err := e.Store.LoadLedger()
+	if err != nil {
+		return nil, err
+	}
+	dirs, err := e.skillDirs(p)
+	if err != nil {
+		return nil, err
+	}
+	// Heal missing metadata in memory only. SkillList is a read command: a
+	// read-modify-write here used to clobber concurrent real writes (group
+	// rename, set-group, disable) that had updated meta.json in between.
+	// The heal becomes durable on the next genuine write transaction.
+	items := make([]map[string]any, 0, len(dirs))
+	for _, name := range dirs {
+		m, ok := meta.Skills[name]
+		if !ok {
+			m = model.SkillMeta{
+				Group: nil, Tags: []string{}, Enabled: true,
+				Source:  model.Source{Type: "manual", At: util.Now()},
+				AddedAt: util.Now(),
+			}
+			meta.Skills[name] = m
+		}
+		manifest := filepath.Join(p, name, "SKILL.md")
+		_, hasManifest := os.Stat(manifest)
+		fm := readFrontmatter(manifest, adapter.Frontmatter{})
+		bindings := []string{}
+		for _, en := range bindingsOf(l, name) {
+			bindings = append(bindings, en.Tool)
+		}
+		items = append(items, map[string]any{
+			"id": name, "group": m.Group, "tags": m.Tags,
+			"enabled": m.Enabled, "source": m.Source.Type,
+			"manifest": hasManifest == nil, "addedAt": m.AddedAt,
+			"description": fm.Flat["description"], "bindings": bindings,
+			"from": m.Source.From,
+		})
+	}
+	for name, m := range meta.Skills {
+		if _, err := os.Stat(filepath.Join(p, name)); os.IsNotExist(err) {
+			m.Enabled = false
+			meta.Skills[name] = m
+		}
+	}
+	state, err := normalizeState(f.State)
+	if err != nil {
+		return nil, err
+	}
+	total := len(items)
+	kept := make([]map[string]any, 0, len(items))
+	for _, it := range items {
+		if matchesSkillFilter(it, f, state) {
+			kept = append(kept, it)
+		}
+	}
+	res := map[string]any{"skills": kept, "count": len(kept), "total": total}
+	if f.Group != "" || f.State != "" || f.Query != "" {
+		res["filters"] = map[string]string{"group": f.Group, "state": f.State, "q": f.Query}
+	}
+	return res, nil
+}
+
+// normalizeState turns the documented --state values into a tri-state, and
+// rejects anything else instead of quietly returning an empty list.
+func normalizeState(raw string) (string, error) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "", "all", "any":
+		return "", nil
+	case "on", "true", "enabled", "enable":
+		return "on", nil
+	case "off", "false", "disabled", "disable":
+		return "off", nil
+	}
+	return "", errf("E_USAGE", "invalid --state %q: expected on or off", raw)
+}
+
+// matchSkillFilter applies group, state and free-text filters to one row.
+func matchesSkillFilter(it map[string]any, f SkillListFilter, state string) bool {
+	if f.Group != "" {
+		group, _ := it["group"].(*string)
+		switch strings.ToLower(strings.TrimSpace(f.Group)) {
+		case "null", "ungrouped", "", "未分组":
+			if group != nil {
+				return false
+			}
+		default:
+			if group == nil || *group != f.Group {
+				return false
+			}
+		}
+	}
+	switch state {
+	case "":
+	case "on":
+		if it["enabled"] != true {
+			return false
+		}
+	case "off":
+		if it["enabled"] == true {
+			return false
+		}
+	default:
+		return false
+	}
+	q := strings.ToLower(strings.TrimSpace(f.Query))
+	if q == "" {
+		return true
+	}
+	if strings.Contains(strings.ToLower(fmt.Sprint(it["id"])), q) {
+		return true
+	}
+	if strings.Contains(strings.ToLower(fmt.Sprint(it["description"])), q) {
+		return true
+	}
+	if tags, ok := it["tags"].([]string); ok {
+		for _, t := range tags {
+			if strings.Contains(strings.ToLower(t), q) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// SkillAddPlan prepares a 收编 (move) of an existing skill folder into the repo.
+func (e *Engine) SkillAddPlan(srcRaw, as string, move bool) (*model.Plan, error) {
+	p, err := e.Store.RepoPath()
+	if err != nil {
+		return nil, err
+	}
+	src, err := util.Abs(srcRaw)
+	if err != nil {
+		return nil, err
+	}
+	fi, err := os.Stat(src)
+	if err != nil || !fi.IsDir() {
+		return nil, errf("E_USAGE", "source folder not found: %s", src)
+	}
+	name := as
+	if name == "" {
+		name = filepath.Base(src)
+	}
+	if name == "" || name == "." || strings.ContainsAny(name, `/\:`) || name == ".skillm" {
+		return nil, errf("E_USAGE", "invalid skill name %q", name)
+	}
+	if _, err := os.Stat(filepath.Join(src, "SKILL.md")); err != nil {
+		return nil, errf("E_FRONTMATTER", "%s has no SKILL.md", src)
+	}
+	dst := filepath.Join(p, name)
+	if _, err := os.Lstat(dst); err == nil {
+		return nil, errf("E_PRECHECK_FAILED", "repo already has %s", dst)
+	}
+	// Importing a folder that already lives inside the repo would copy the
+	// repo into itself. Refuse before anything touches the disk.
+	if util.SamePath(src, p) || strings.HasPrefix(strings.ToLower(src)+string(filepath.Separator), strings.ToLower(p)+string(filepath.Separator)) {
+		return nil, errf("E_USAGE", "%s is already inside the repo (%s)", src, p)
+	}
+	// Two import modes, both transactional:
+	//   copy (default) — the repo takes a snapshot; the source folder stays put
+	//                    and is recorded as the origin. Nothing is destroyed.
+	//   move (--move)  — the folder itself becomes the repo copy (ownership
+	//                    transfer): same content, one location afterwards.
+	var op model.WriteOp
+	summary := "复制进仓库：" + name
+	if move {
+		op = model.WriteOp{
+			Op: "dir.move", Path: src, Target: dst,
+			Precheck: model.Precheck{TargetNotExists: true},
+			Note:     fmt.Sprintf(`move "%s" "%s"`, src, dst),
+		}
+		summary = "收编进仓库（移动）：" + name
+	} else {
+		op = model.WriteOp{
+			Op: "dir.copy", Path: src, Target: dst,
+			Precheck: model.Precheck{TargetNotExists: true},
+			Note:     fmt.Sprintf(`copy "%s" "%s"`, src, dst),
+		}
+	}
+	plan := &model.Plan{
+		ID: util.Stamp(time.Now()) + "-" + util.ShortID(), Kind: "skill.add",
+		CreatedAt: util.Now(), Summary: summary, Ops: []model.WriteOp{op},
+		Payload: map[string]string{
+			"skill": name, "source": src, "target": dst,
+			"mode": map[bool]string{true: "move", false: "copy"}[move],
+		},
+	}
+	if err := e.savePlan(plan); err != nil {
+		return nil, err
+	}
+	return plan, nil
+}
+
+// SkillAddApply executes a 收编 plan and records its metadata.
+func (e *Engine) SkillAddApply(planID string) (map[string]any, error) {
+	p, err := e.Store.RepoPath()
+	if err != nil {
+		return nil, err
+	}
+	plan, replay, _, err := e.planForApply(planID, "skill.add")
+	if err != nil {
+		return nil, err
+	}
+	if plan == nil {
+		return replay, nil
+	}
+	name, src := plan.Payload["skill"], plan.Payload["source"]
+	lock, err := e.Store.AcquireLock("skill.add " + name)
+	if err != nil {
+		return nil, err
+	}
+	defer lock.Release()
+	// Check recovery state under the lock: a concurrent writer's txn.start is
+	// not a crashed transaction.
+	if err := e.guardRecovery(); err != nil {
+		return nil, err
+	}
+	t := e.beginTxn("skill.add", planID, len(plan.Ops))
+	done, execErr := wop.ExecuteTracked(plan.Ops, e.log, func(i, n int, op model.WriteOp, phase string) { t.Op(i, op, phase) })
+	if execErr != nil {
+		return nil, e.failTxn(t, done, "skill.add.execute", execErr)
+	}
+	meta, err := e.Store.LoadMeta(p)
+	if err != nil {
+		return nil, e.failTxn(t, done, "skill.add.loadMeta", err)
+	}
+	srcMeta := model.Source{Type: "import", From: src, At: util.Now()}
+	if plan.Payload["git"] == "true" {
+		srcMeta.Type = "git"
+		srcMeta.Ref = plan.Payload["ref"]
+		if commit, gerr := gitRun(plan.Payload["target"], "rev-parse", "HEAD"); gerr == nil {
+			srcMeta.Commit = commit
+		}
+	}
+	// Record the imported content so later drift between the origin folder and
+	// the repo copy is observable instead of silently accepted.
+	if ch, herr := hash.ContentHash(plan.Payload["target"], skillIgnore()); herr == nil {
+		srcMeta.ImportHash = ch
+	}
+	meta.Skills[name] = model.SkillMeta{
+		Group: nil, Tags: []string{}, Enabled: true,
+		Source: srcMeta, AddedAt: util.Now(),
+	}
+	if err := e.Store.SaveMeta(p, meta); err != nil {
+		return nil, e.failTxn(t, done, "skill.add.saveMeta", err)
+	}
+	t.Done("")
+	mode := plan.Payload["mode"]
+	if mode == "" {
+		mode = "move" // plans written before copy mode existed were always moves
+	}
+	result := map[string]any{"skill": name, "path": plan.Payload["target"], "from": src, "source": srcMeta.Type, "mode": mode}
+	e.finishApply(planID, result, nil)
+	return result, nil
+}
+
+// ---------------------------------------------------------------- tool
+
+// ToolList reports detection status for every adapter: custom files in the
+// user dir first, then the embedded set. A custom file overrides a built-in
+// with the same id, so "editable" tells the UI which cards it may modify.
+func (e *Engine) ToolList(rescan bool) (map[string]any, error) {
+	bindings := map[string]int{}
+	if l, err := e.Store.LoadLedger(); err == nil {
+		for _, en := range l.Entries {
+			bindings[en.Tool]++
+		}
+	}
+	items := make([]map[string]any, 0)
+	for _, id := range adapter.All() {
+		a, err := adapter.Load(id)
+		if err != nil {
+			items = append(items, map[string]any{"id": id, "status": "unsupported", "error": err.Error()})
+			continue
+		}
+		base := map[string]any{
+			"id": a.ID, "name": a.Name, "source": a.Source, "adapterPath": a.Path,
+			"editable": a.Source == "custom", "method": a.Link.Preferred,
+			"marker": a.Detect.Marker, "manifest": a.Skill.Manifest,
+			"bindings": bindings[a.ID],
+		}
+		if err := a.Probe(); err != nil {
+			base["status"] = "notDetected"
+			base["candidates"] = a.Candidates()
+			base["error"] = err.Error()
+			items = append(items, base)
+			continue
+		}
+		base["status"] = "detected"
+		base["skillsDir"] = a.SkillsDir
+		base["inUse"] = a.InUse
+		base["candidates"] = a.Candidates()
+		base["rescan"] = rescan
+		items = append(items, base)
+	}
+	hidden := make([]map[string]any, 0)
+	for _, id := range adapter.HiddenIDs() {
+		it := map[string]any{"id": id}
+		if a, err := adapter.Builtin(id); err == nil {
+			it["name"] = a.Name
+			it["dirs"] = a.Detect.Dirs
+		}
+		hidden = append(hidden, it)
+	}
+	return map[string]any{"tools": items, "hidden": hidden}, nil
+}
+
+func (e *Engine) loadTool(id string) (*adapter.Adapter, error) {
+	a, err := adapter.Load(id)
+	if err != nil {
+		return nil, err
+	}
+	if err := a.Probe(); err != nil {
+		return nil, err
+	}
+	if a.Link.Preferred != "junction" {
+		return nil, errf("E_UNSUPPORTED_TOOL", "%s requires %s; copy is forbidden", id, a.Link.Preferred)
+	}
+	return a, nil
+}
+
+// ---------------------------------------------------------------- bind
+
+// BindPlan produces the exact WriteOps needed to project one skill directory.
+func (e *Engine) BindPlan(skill, tool string) (*model.Plan, []model.Warning, error) {
+	p, err := e.Store.RepoPath()
+	if err != nil {
+		return nil, nil, err
+	}
+	skillDir := filepath.Join(p, skill)
+	if fi, err := os.Stat(skillDir); err != nil || !fi.IsDir() {
+		return nil, nil, errf("E_USAGE", "skill %q not found in repo", skill)
+	}
+	if meta, mErr := e.Store.LoadMeta(p); mErr == nil {
+		if sm, ok := meta.Skills[skill]; ok && !sm.Enabled {
+			return nil, nil, errf("E_PRECHECK_FAILED", "skill %q is disabled; enable it before binding", skill)
+		}
+	}
+	a, err := e.loadTool(tool)
+	if err != nil {
+		return nil, nil, err
+	}
+	linkPath := filepath.Join(a.SkillsDir, skill)
+	target := skillDir
+	ch, err := hash.ContentHash(skillDir, a.Skill.Ignore)
+	if err != nil {
+		return nil, nil, err
+	}
+	// Enforce the adapter's frontmatter policy as a hard precheck, not an
+	// advisory warning, when the adapter declares it required.
+	if err := a.CheckFrontmatter(skillDir, skill); err != nil {
+		return nil, nil, err
+	}
+
+	fm := readFrontmatter(filepath.Join(skillDir, a.Skill.Manifest), a.Skill.Frontmatter)
+	fmWarnings := fm.Warnings
+
+	l, err := e.Store.LoadLedger()
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, en := range l.Entries {
+		if util.SamePath(en.Path, linkPath) {
+			if wop.IsJunction(linkPath) {
+				t, _ := wop.ReadTarget(linkPath)
+				if util.SamePath(t, target) {
+					plan := &model.Plan{
+						ID: util.Stamp(time.Now()) + "-" + util.ShortID(), Kind: "bind",
+						CreatedAt: util.Now(), Summary: "已接入，幂等：" + skill,
+						Ops: []model.WriteOp{}, Payload: map[string]string{
+							"skill": skill, "tool": tool, "path": linkPath,
+							"target": target, "contentHash": ch, "entry": en.ID,
+							"ignore":         encodeIgnore(a.Skill.Ignore),
+							"verifyReadBack": fmt.Sprintf("%t", a.VerifyReadBack()),
+						},
+					}
+					if err := e.savePlan(plan); err != nil {
+						return nil, nil, err
+					}
+					return plan, fmWarnings, nil
+				}
+			}
+			be := errf("E_PRECHECK_FAILED", "%s is occupied by a foreign entry", linkPath)
+			be.Hint = "remove or rename the conflicting directory before binding"
+			return nil, nil, be
+		}
+	}
+
+	// A plan must never promise an op that apply is going to refuse (IR-02:
+	// 预演须列冲突). Anything sitting at the destination that is not a healthy
+	// ledger-owned projection is a conflict, so refuse here instead of letting
+	// the user confirm a plan that cannot run.
+	if _, err := os.Lstat(linkPath); err == nil {
+		be := errf("E_PRECHECK_FAILED", "%s already exists but is not a projection of this repo", linkPath)
+		be.Hint = "remove or rename that folder; if it looks like a stale projection of skillm's own, run `skillm verify` first"
+		be.Path = linkPath
+		return nil, nil, be
+	}
+
+	op := model.WriteOp{
+		Op: "link.create", Path: linkPath, Target: target, Kind: "junction",
+		Precheck: model.Precheck{NotExists: true},
+		Note:     fmt.Sprintf(`mklink /J "%s" "%s"`, linkPath, target),
+	}
+	plan := &model.Plan{
+		ID: util.Stamp(time.Now()) + "-" + util.ShortID(), Kind: "bind",
+		CreatedAt: util.Now(), Summary: fmt.Sprintf("接入 %s → %s", skill, a.Name),
+		Ops: []model.WriteOp{op},
+		Payload: map[string]string{
+			"skill": skill, "tool": tool, "path": linkPath,
+			"target": target, "contentHash": ch, "name": fm.Flat["name"],
+			"ignore":         encodeIgnore(a.Skill.Ignore),
+			"verifyReadBack": fmt.Sprintf("%t", a.VerifyReadBack()),
+		},
+	}
+	if err := e.savePlan(plan); err != nil {
+		return nil, nil, err
+	}
+	return plan, fmWarnings, nil
+}
+
+// encodeIgnore/decodeIgnore persist the exact exclusion list used to compute
+// a plan's content hash. Apply and Verify then reuse it verbatim instead of
+// re-loading the adapter, whose file may have been edited or removed between
+// plan and apply — which used to produce a false E_VERIFY_FAILED.
+func encodeIgnore(ignore []string) string {
+	b, _ := json.Marshal(ignore)
+	return string(b)
+}
+
+func decodeIgnore(raw string) []string {
+	if raw == "" {
+		return nil
+	}
+	var out []string
+	if json.Unmarshal([]byte(raw), &out) != nil {
+		return nil
+	}
+	return out
+}
+
+// BindApply executes a bind plan, reads back through the junction and commits
+// ledger + checkpoint only after verification passes.
+func (e *Engine) BindApply(planID string) (map[string]any, []model.Warning, error) {
+	plan, replay, replayWarnings, err := e.planForApply(planID, "bind")
+	if err != nil {
+		return nil, nil, err
+	}
+	if plan == nil {
+		return replay, replayWarnings, nil
+	}
+	repoID := ""
+	if r, err := e.Store.LoadRepo(e.mustRepoPath()); err == nil {
+		repoID = r.ID
+	}
+	lock, err := e.Store.AcquireLock("bind.apply " + planID)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer lock.Release()
+	if err := e.guardRecovery(); err != nil {
+		return nil, nil, err
+	}
+	t := e.beginTxn("bind", planID, len(plan.Ops))
+
+	done, execErr := wop.ExecuteTracked(plan.Ops, e.log, func(i, n int, op model.WriteOp, phase string) { t.Op(i, op, phase) })
+	fail := func(stage string, cause error) (map[string]any, []model.Warning, error) {
+		return nil, nil, e.failTxn(t, done, stage, cause)
+	}
+	if execErr != nil {
+		return fail("bind.execute", execErr)
+	}
+	path, target := plan.Payload["path"], plan.Payload["target"]
+	ch := plan.Payload["contentHash"]
+	// Use the ignore list frozen into the plan. Reading the adapter here made
+	// verification depend on a file that can be edited/deleted at any time;
+	// if it failed to load, the nil-ignore hash could never match ch and a
+	// successful bind was falsely reported as drift and rolled back.
+	ignore := decodeIgnore(plan.Payload["ignore"])
+	var warnings []model.Warning
+	if !wop.IsJunction(path) {
+		return fail("verify.junction", errf("E_VERIFY_FAILED", "%s is not a junction after apply", path))
+	}
+	gotTarget, err := wop.ReadTarget(path)
+	if err != nil || !util.SamePath(gotTarget, target) {
+		return fail("verify.target", errf("E_VERIFY_FAILED", "junction target mismatch: got %q want %q", gotTarget, target))
+	}
+	readBack := ""
+	verifyReadBack := plan.Payload["verifyReadBack"] != "false" // default true for older plans
+	if verifyReadBack {
+		var err error
+		readBack, err = hash.ContentHash(path, ignore)
+		if err != nil {
+			return fail("verify.readBack", errf("E_VERIFY_FAILED", "cannot read back through junction: %v", err))
+		}
+		if readBack != ch {
+			return fail("verify.contentHash", errf("E_VERIFY_FAILED", "content hash mismatch through junction: got %s want %s", readBack, ch))
+		}
+	}
+
+	cpID := util.CheckpointID()
+	cpDir := filepath.Join(e.Store.BackupsDir, cpID)
+	if err := os.MkdirAll(cpDir, 0o755); err != nil {
+		return fail("bind.prepareCheckpoint", err)
+	}
+	l, err := e.Store.LoadLedger()
+	if err != nil {
+		return fail("bind.loadLedger", err)
+	}
+	if l.RepoID != "" && repoID != "" && l.RepoID != repoID {
+		return fail("bind.repoMismatch", errf("E_REPO_MISMATCH", "ledger belongs to another repo (%s != %s)", l.RepoID, repoID))
+	}
+	l.RepoID = repoID
+	entry := model.Entry{
+		ID:    plan.Payload["skill"] + "@" + plan.Payload["tool"],
+		Skill: plan.Payload["skill"], Tool: plan.Payload["tool"],
+		Path: path, Kind: "junction", Target: target,
+		ContentHash: ch, Ignore: ignore, CreatedAt: util.Now(), Checkpoint: cpID,
+	}
+	entryBytes, _ := json.Marshal(entry)
+	replaced := false
+	for i, en := range l.Entries {
+		if en.ID == entry.ID {
+			l.Entries[i] = entry
+			replaced = true
+		}
+	}
+	if !replaced {
+		l.Entries = append(l.Entries, entry)
+	}
+	if err := e.Store.SaveLedger(l); err != nil {
+		return fail("bind.saveLedger", err)
+	}
+	lh, _ := util.HashJSON(l)
+	cp := model.Checkpoint{
+		ID: cpID, At: util.Now(),
+		Summary: "接入 " + entry.Skill + " → " + entry.Tool,
+		Forward: plan.Ops, BackupDir: cpDir,
+		PostState: model.PostState{LedgerHash: lh},
+		Payload:   map[string]string{"action": "bind", "entry": string(entryBytes)},
+	}
+	if err := e.Store.SaveCheckpoint(&cp); err != nil {
+		return fail("bind.saveCheckpoint", err)
+	}
+	t.Done(cpID)
+	result := map[string]any{
+		"entry": entry, "checkpoint": cpID, "verified": true,
+		"readBackHash": readBack, "junction": path,
+	}
+	e.finishApply(planID, result, warnings)
+	e.Store.AppendLog(map[string]any{"event": "bind.apply", "id": planID, "entry": entry.ID, "checkpoint": cpID})
+	return result, warnings, nil
+}
+
+// ---------------------------------------------------------------- unbind
+
+// UnbindPlan prepares removal of a ledger-owned projection only.
+func (e *Engine) UnbindPlan(skill, tool string) (*model.Plan, error) {
+	l, err := e.Store.LoadLedger()
+	if err != nil {
+		return nil, err
+	}
+	id := skill + "@" + tool
+	var found *model.Entry
+	for i := range l.Entries {
+		if l.Entries[i].ID == id {
+			found = &l.Entries[i]
+			break
+		}
+	}
+	if found == nil {
+		return nil, errf("E_NOT_IN_LEDGER", "no ledger entry %s; refusing to touch foreign paths", id)
+	}
+	if !wop.IsJunction(found.Path) {
+		return nil, errf("E_PRECHECK_FAILED", "%s is no longer a junction (externally replaced)", found.Path)
+	}
+	t, err := wop.ReadTarget(found.Path)
+	if err != nil || !util.SamePath(t, found.Target) {
+		return nil, errf("E_PRECHECK_FAILED", "%s now points at %q, expected %q", found.Path, t, found.Target)
+	}
+	op := model.WriteOp{
+		Op: "link.remove", Path: found.Path, Target: found.Target, Kind: "junction",
+		Precheck: model.Precheck{IsJunction: true, Target: found.Target},
+		Note:     fmt.Sprintf(`rmdir "%s"`, found.Path),
+	}
+	entryBytes, _ := json.Marshal(found)
+	plan := &model.Plan{
+		ID: util.Stamp(time.Now()) + "-" + util.ShortID(), Kind: "unbind",
+		CreatedAt: util.Now(), Summary: "断开 " + id, Ops: []model.WriteOp{op},
+		Payload: map[string]string{"id": id, "entry": string(entryBytes)},
+	}
+	if err := e.savePlan(plan); err != nil {
+		return nil, err
+	}
+	return plan, nil
+}
+
+// UnbindApply removes the projection, verifies it is gone and commits.
+func (e *Engine) UnbindApply(planID string) (map[string]any, error) {
+	plan, replay, _, err := e.planForApply(planID, "unbind")
+	if err != nil {
+		return nil, err
+	}
+	if plan == nil {
+		return replay, nil
+	}
+	lock, err := e.Store.AcquireLock("unbind.apply " + planID)
+	if err != nil {
+		return nil, err
+	}
+	defer lock.Release()
+	if err := e.guardRecovery(); err != nil {
+		return nil, err
+	}
+	t := e.beginTxn("unbind", planID, len(plan.Ops))
+	done, execErr := wop.ExecuteTracked(plan.Ops, e.log, func(i, n int, op model.WriteOp, phase string) { t.Op(i, op, phase) })
+	fail := func(stage string, cause error) (map[string]any, error) {
+		return nil, e.failTxn(t, done, stage, cause)
+	}
+	if execErr != nil {
+		return fail("unbind.execute", execErr)
+	}
+	path := ""
+	if len(plan.Ops) > 0 {
+		path = plan.Ops[0].Path
+	}
+	if _, err := os.Lstat(path); err == nil {
+		return fail("verify.unbind", errf("E_VERIFY_FAILED", "%s still exists after unbind", path))
+	}
+	l, err := e.Store.LoadLedger()
+	if err != nil {
+		return fail("unbind.loadLedger", err)
+	}
+	id := plan.Payload["id"]
+	kept := l.Entries[:0]
+	for _, en := range l.Entries {
+		if en.ID != id {
+			kept = append(kept, en)
+		}
+	}
+	l.Entries = kept
+	if err := e.Store.SaveLedger(l); err != nil {
+		return fail("unbind.saveLedger", err)
+	}
+	lh, _ := util.HashJSON(l)
+	cpID := util.CheckpointID()
+	cpDir := filepath.Join(e.Store.BackupsDir, cpID)
+	if err := os.MkdirAll(cpDir, 0o755); err != nil {
+		return fail("unbind.prepareCheckpoint", err)
+	}
+	cp := model.Checkpoint{
+		ID: cpID, At: util.Now(), Summary: "断开 " + id,
+		Forward: plan.Ops, BackupDir: cpDir,
+		PostState: model.PostState{LedgerHash: lh},
+		Payload:   map[string]string{"action": "unbind", "entry": plan.Payload["entry"]},
+	}
+	if err := e.Store.SaveCheckpoint(&cp); err != nil {
+		return fail("unbind.saveCheckpoint", err)
+	}
+	t.Done(cpID)
+	result := map[string]any{"id": id, "path": path, "checkpoint": cpID, "verified": true}
+	e.finishApply(planID, result, nil)
+	e.Store.AppendLog(map[string]any{"event": "unbind.apply", "id": id, "checkpoint": cpID})
+	return result, nil
+}
+
+// ---------------------------------------------------------------- verify
+
+// Verify checks ownership, junction target and content fingerprint of entries.
+func (e *Engine) Verify(tool string) (map[string]any, error) {
+	l, err := e.Store.LoadLedger()
+	if err != nil {
+		return nil, err
+	}
+	reports := make([]map[string]any, 0)
+	okCount := 0
+	for _, en := range l.Entries {
+		if tool != "" && en.Tool != tool {
+			continue
+		}
+		status, reason := "ok", ""
+		switch {
+		case !pathExists(en.Path):
+			status, reason = "missing", "projection path does not exist"
+		case !wop.IsJunction(en.Path):
+			status, reason = "replaced", "path is no longer a junction"
+		default:
+			t, tErr := wop.ReadTarget(en.Path)
+			if tErr != nil || !util.SamePath(t, en.Target) {
+				status, reason = "retargeted", fmt.Sprintf("target is %q, ledger says %q", t, en.Target)
+			} else {
+				// Read back through the junction the way the tool does, using
+				// the exact ignore list frozen at bind time. Fall back to the
+				// adapter/default list only for legacy entries without one, so
+				// editing or deleting an adapter cannot manufacture drift.
+				ignore := en.Ignore
+				if ignore == nil {
+					ignore = adapterIgnore(en.Tool)
+				}
+				h, hErr := hash.ContentHash(en.Path, ignore)
+				if hErr != nil {
+					status, reason = "unreadable", hErr.Error()
+				} else if h != en.ContentHash {
+					status, reason = "contentChanged", fmt.Sprintf("hash %s != %s", h, en.ContentHash)
+				}
+			}
+		}
+		if status == "ok" {
+			okCount++
+		}
+		reports = append(reports, map[string]any{
+			"id": en.ID, "skill": en.Skill, "tool": en.Tool,
+			"path": en.Path, "status": status, "reason": reason,
+		})
+	}
+	return map[string]any{
+		"entries": reports, "total": len(reports),
+		"ok": okCount, "bad": len(reports) - okCount,
+	}, nil
+}
+
+func pathExists(p string) bool {
+	_, err := os.Lstat(p)
+	return err == nil
+}
+
+// bindingsOf returns every ledger entry projecting the given skill.
+func bindingsOf(l *model.Ledger, skill string) []model.Entry {
+	var out []model.Entry
+	for _, en := range l.Entries {
+		if en.Skill == skill {
+			out = append(out, en)
+		}
+	}
+	return out
+}
+
+func adapterIgnore(tool string) []string {
+	if a, err := adapter.Load(tool); err == nil {
+		return a.Skill.Ignore
+	}
+	return nil
+}
+
+// Doctor is the read-only summary used on startup and by the health screen.
+func (e *Engine) Doctor() (map[string]any, error) {
+	var warnings []model.Warning
+	repo, err := e.RepoInfo()
+	if err != nil {
+		return nil, err
+	}
+	tools, err := e.ToolList(true)
+	if err != nil {
+		return nil, err
+	}
+	ver, err := e.Verify("")
+	if err != nil {
+		return nil, err
+	}
+	if bad, _ := ver["bad"].(int); bad > 0 {
+		warnings = append(warnings, model.Warning{Code: "W_DRIFT", Msg: fmt.Sprintf("%d binding(s) drifted; run verify", bad)})
+	}
+	// Cross-reference checks (meta vs disk vs tool dirs vs frontmatter). These
+	// are the ones verify cannot see, and their absence used to make a broken
+	// repo look healthy.
+	findings, fErr := e.DoctorFindings()
+	if fErr == nil {
+		warnings = append(warnings, doctorWarnings(findings)...)
+	}
+	issues := 0
+	for _, f := range findings {
+		if f.Level == "error" {
+			issues++
+		}
+	}
+	if len(findings) > 200 {
+		findings = findings[:200]
+	}
+	rec, recErr := e.RecoveryStatus()
+	if recErr == nil {
+		if n, _ := rec["count"].(int); n > 0 {
+			warnings = append(warnings, model.Warning{Code: "E_RECOVERY_PENDING", Msg: fmt.Sprintf("%d unfinished transaction(s); run recover status", n)})
+		} else if lk, ok := rec["lock"].(*LockInfo); ok && lk != nil && !lk.Alive {
+			warnings = append(warnings, model.Warning{Code: "W_STALE_LOCK", Msg: fmt.Sprintf("stale lock from dead pid %d; run recover status", lk.PID)})
+		}
+		if c, _ := rec["corruptLines"].(int); c > 0 {
+			warnings = append(warnings, model.Warning{Code: "W_LOG_CORRUPT", Msg: fmt.Sprintf("%d unreadable audit line(s); recovery view may be incomplete", c)})
+		}
+	}
+	return map[string]any{
+		"repo": repo, "tools": tools["tools"], "verify": ver,
+		"recovery": rec, "warnings": warnings,
+		// checks is the per-item detail behind warnings; issues counts only the
+		// ones that break a tool, so the UI can show "N 项待处理" honestly.
+		"checks": findings, "issues": issues + func() int {
+			if bad, _ := ver["bad"].(int); bad > 0 {
+				return bad
+			}
+			return 0
+		}(),
+	}, nil
+}
+
+// ---------------------------------------------------------------- checkpoint
+
+// CheckpointList returns checkpoint ids newest first.
+func (e *Engine) CheckpointList() (map[string]any, error) {
+	return e.CheckpointItems()
+}
+
+// CheckpointShow loads one checkpoint.
+func (e *Engine) CheckpointShow(id string) (map[string]any, error) {
+	cp, err := e.Store.LoadCheckpoint(id)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"checkpoint": cp}, nil
+}
+
+// CheckpointRestorePlan refuses restore when the checkpoint conflicts with
+// the current ledger or disk state, then prepares inverse ops.
+func (e *Engine) CheckpointRestorePlan(id string) (*model.Plan, error) {
+	cp, err := e.Store.LoadCheckpoint(id)
+	if err != nil {
+		return nil, err
+	}
+	l, err := e.Store.LoadLedger()
+	if err != nil {
+		return nil, err
+	}
+	conflicts := e.checkpointConflicts(cp, l)
+	if len(conflicts) > 0 {
+		be := errf(conflicts[0].Code, "%s", conflicts[0].Msg)
+		be.Hint = conflicts[0].Hint
+		return nil, be
+	}
+	inverse, err := e.inverseOps(cp)
+	if err != nil {
+		return nil, err
+	}
+	plan := &model.Plan{
+		ID: util.Stamp(time.Now()) + "-" + util.ShortID(), Kind: "restore",
+		CreatedAt: util.Now(), Summary: "回到检查点 " + id,
+		Ops: inverse,
+		Payload: map[string]string{
+			"checkpoint": id, "action": cp.Payload["action"],
+			"entry": cp.Payload["entry"], "meta": cp.Payload["meta"],
+			"skill": cp.Payload["skill"],
+		},
+	}
+	if err := e.savePlan(plan); err != nil {
+		return nil, err
+	}
+	return plan, nil
+}
+
+// CheckpointApply executes a restore plan and writes a new checkpoint.
+func (e *Engine) CheckpointApply(planID string) (map[string]any, error) {
+	plan, replay, _, err := e.planForApply(planID, "restore")
+	if err != nil {
+		return nil, err
+	}
+	if plan == nil {
+		return replay, nil
+	}
+	cp, err := e.Store.LoadCheckpoint(plan.Payload["checkpoint"])
+	if err != nil {
+		return nil, err
+	}
+	l, err := e.Store.LoadLedger()
+	if err != nil {
+		return nil, err
+	}
+	current, _ := util.HashJSON(l)
+	if current != cp.PostState.LedgerHash {
+		return nil, errf("E_PLAN_STALE", "ledger drifted since restore plan was made")
+	}
+	lock, err := e.Store.AcquireLock("checkpoint.apply " + planID)
+	if err != nil {
+		return nil, err
+	}
+	defer lock.Release()
+	if err := e.guardRecovery(); err != nil {
+		return nil, err
+	}
+	t := e.beginTxn("restore", planID, len(plan.Ops))
+	done, execErr := wop.ExecuteTracked(plan.Ops, e.log, func(i, n int, op model.WriteOp, phase string) { t.Op(i, op, phase) })
+	fail := func(stage string, cause error) (map[string]any, error) {
+		return nil, e.failTxn(t, done, stage, cause)
+	}
+	if execErr != nil {
+		return fail("restore.execute", execErr)
+	}
+	var entry model.Entry
+	_ = json.Unmarshal([]byte(plan.Payload["entry"]), &entry)
+	switch plan.Payload["action"] {
+	case "bind":
+		kept := l.Entries[:0]
+		for _, en := range l.Entries {
+			if en.ID != entry.ID {
+				kept = append(kept, en)
+			}
+		}
+		l.Entries = kept
+	case "unbind":
+		exists := false
+		for _, en := range l.Entries {
+			if en.ID == entry.ID {
+				exists = true
+			}
+		}
+		if !exists {
+			l.Entries = append(l.Entries, entry)
+		}
+	case "skill.remove":
+		// The folder was moved back by the inverse rename; restore its meta.
+		if rp, e2 := e.Store.RepoPath(); e2 == nil {
+			if mt, e3 := e.Store.LoadMeta(rp); e3 == nil {
+				var sm model.SkillMeta
+				if json.Unmarshal([]byte(cp.Payload["meta"]), &sm) == nil {
+					mt.Skills[cp.Payload["skill"]] = sm
+					_ = e.Store.SaveMeta(rp, mt)
+				}
+			}
+		}
+	case "repo.move":
+		// The inverse file.write ops already restored config.json and
+		// ledger.json from their backups. Rewriting the new-state ledger
+		// here would silently undo the restore.
+		l = nil
+	default:
+		// Meta-only and disable checkpoints carry their own ledger/meta
+		// backups in Forward. inverseOps restores those files directly;
+		// saving the pre-restore ledger here would undo that work.
+		for _, op := range cp.Forward {
+			if op.Op == "file.write" && util.SamePath(op.Path, e.Store.LedgerPath) {
+				l = nil
+				break
+			}
+		}
+	}
+	if l != nil {
+		if err := e.Store.SaveLedger(l); err != nil {
+			return fail("restore.saveLedger", err)
+		}
+	}
+	lh := ""
+	if l == nil {
+		restored, err := e.Store.LoadLedger()
+		if err != nil {
+			return fail("restore.loadLedger", err)
+		}
+		lh, _ = util.HashJSON(restored)
+	} else {
+		lh, _ = util.HashJSON(l)
+	}
+	newID := util.CheckpointID()
+	newCP := model.Checkpoint{
+		ID: newID, At: util.Now(), Summary: "恢复检查点 " + cp.ID,
+		Forward: plan.Ops, PostState: model.PostState{LedgerHash: lh},
+		Payload: map[string]string{
+			"action": "restore", "restoredFrom": cp.ID,
+			"entry": plan.Payload["entry"],
+		},
+	}
+	if err := e.Store.SaveCheckpoint(&newCP); err != nil {
+		return fail("restore.saveCheckpoint", err)
+	}
+	t.Done(newID)
+	result := map[string]any{"restoredFrom": cp.ID, "checkpoint": newID, "ledgerHash": lh}
+	e.finishApply(planID, result, nil)
+	e.Store.AppendLog(map[string]any{"event": "checkpoint.restore", "from": cp.ID, "checkpoint": newID})
+	return result, nil
+}
+
+func (e *Engine) mustRepoPath() string {
+	p, err := e.Store.RepoPath()
+	if err != nil {
+		return ""
+	}
+	return p
+}
+
+// frontmatterDoc is one parsed SKILL.md header plus any policy warnings.
+// Tree keeps nested structures; Flat holds top-level scalars as display text.
+type frontmatterDoc struct {
+	Flat     map[string]string
+	Tree     map[string]any
+	Warnings []model.Warning
+}
+
+// readFrontmatter parses a header with the real YAML subset parser (block
+// scalars, nesting, sequences) instead of a line regex, so a value written as
+//
+//	description: >-
+//	  …
+//
+// reads as its text and never as the indicator ">-".
+func readFrontmatter(path string, spec adapter.Frontmatter) frontmatterDoc {
+	out := frontmatterDoc{Flat: map[string]string{}, Tree: map[string]any{}}
+	doc, err := frontmatter.ParseFile(path)
+	if err != nil {
+		msg := err.Error()
+		if os.IsNotExist(err) {
+			msg = "SKILL.md not found: " + path
+		}
+		out.Warnings = append(out.Warnings, model.Warning{Code: "E_FRONTMATTER", Msg: msg})
+		return out
+	}
+	out.Flat, out.Tree = doc.Flat, doc.Tree
+	for _, key := range spec.Required {
+		if strings.TrimSpace(out.Flat[key]) == "" {
+			out.Warnings = append(out.Warnings, model.Warning{
+				Code: "E_FRONTMATTER", Msg: fmt.Sprintf("required frontmatter key %q is missing", key),
+			})
+		}
+	}
+	return out
+}

@@ -1,0 +1,41 @@
+{
+  "id": "workbuddy",
+  "name": "WorkBuddy",
+  "version": 1,
+  "detect": {
+    "dirs": [
+      "D:/WorkBuddyData/skills",
+      "%USERPROFILE%/.workbuddy/skills",
+      "%LOCALAPPDATA%/WorkBuddy/skills"
+    ],
+    "resolve": "realpath",
+    "marker": "SKILL.md"
+  },
+  "skillsDir": "",
+  "link": {
+    "preferred": "junction",
+    "fallback": [],
+    "entryKind": "dir",
+    "atomic": true
+  },
+  "skill": {
+    "manifest": "SKILL.md",
+    "frontmatter": {
+      "required": ["name", "description"],
+      "optional": ["allowed-tools", "license", "version"],
+      "nameMustMatchDir": true
+    },
+    "ignore": ["BUILD_INFO.json", ".DS_Store", "Thumbs.db"]
+  },
+  "verify": {
+    "readBack": true,
+    "requireParsableFrontmatter": true
+  },
+  "disable": {
+    "mode": "unlink",
+    "note": "全局停用的实现是移除该工具的投影，不是改配置"
+  },
+  "notes": {
+    "evidence": "用户级 ~/.workbuddy 本身是指向 D:/WorkBuddyData 的 junction，工具可正常读取，故判定跟随链接。"
+  }
+}

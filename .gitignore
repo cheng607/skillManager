@@ -1,0 +1,21 @@
+# 构建产物：三个可执行文件都是本地产物，不入库（重跑 ./build.sh 生成）
+/bin/
+/build/out/
+*.exe
+*.exe~
+*.dll
+*.test
+*.out
+
+# Wails / Go 本地缓存
+.wails/
+*.log
+
+# 工作区会话数据：品牌试验目录与 Chrome CDP 截图缓存占了绝大部分体积，
+# 只有 memory/ 里的工作记录值得跟着仓库走。
+/.workbuddy/*
+!/.workbuddy/memory/
+
+# 临时目录
+/tmp/
+/tools/icoprobe/*.exe

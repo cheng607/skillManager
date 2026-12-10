@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>skillm · skill 仓库</title>
+<!-- 字体走系统字体栈（style.css 的 --sans），不外链 Google Fonts：
+     本地桌面工具常在无网络/离线环境运行，外链会拖慢首屏又用不上 -->
+<!-- ?v= 是必需的：浏览器把 favicon 存在独立的图标缓存里，不受 Cache-Control 管，
+     换图后不加版本号，标签页会一直挂着旧图标 -->
+<link rel="icon" href="favicon.png?v=3" type="image/png" sizes="128x128">
+<link rel="shortcut icon" href="favicon.png?v=3" type="image/png">
+<link rel="apple-touch-icon" href="favicon.png?v=3">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+  <header class="top">
+    <div class="brand">
+      <!-- skillm 品牌标「书脊」：五本在架，第六本倾出 14°，只有它着色。
+           26px 用简版（两本在架 + 一本倾出）；矢量源 dist/mark-icon.svg，规范见 docs/brand/dist/spec.md -->
+      <svg class="mark" viewBox="0 0 100 100" width="26" height="26" aria-label="skillm" role="img">
+        <rect x="12.6" y="26.03" width="20" height="54" rx="1.5" fill="currentColor"/>
+        <rect x="37.6" y="18.03" width="12" height="62" rx="1.5" fill="currentColor"/>
+        <rect x="57.6" y="22.03" width="16" height="58" rx="1.5" fill="#E23D1B" transform="rotate(14 65.6 80.03)"/>
+      </svg>
+      <b>skillm</b><span>仓库</span>
+    </div>
+    <div class="divv"></div>
+    <div class="repochip">
+      <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2 4.5A2 2 0 014 2.5h4l2 2h4a1 1 0 011 1v6a1 1 0 01-1 1H4a2 2 0 01-2-2z"/></svg>
+      <span class="p" id="topRepo">…</span>
+    </div>
+    <div class="search">
+      <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="7" cy="7" r="4.2"/><path d="M10.2 10.2L14 14"/></svg>
+      <input id="q" placeholder="搜索 skill、标签或说明"><kbd>/</kbd>
+    </div>
+    <div class="spacer"></div>
+    <div class="syncdot" id="syncState"></div>
+    <div class="divv"></div>
+    <button class="iconbtn" id="themeBtn" title="切换深浅色" aria-label="切换深浅色" data-act="themetoggle">
+      <svg class="ic-moon" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M13.2 9.6A5.6 5.6 0 016.4 2.8a5.6 5.6 0 106.8 6.8z"/></svg>
+      <svg class="ic-sun" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="8" cy="8" r="3"/><path d="M8 1.5v1.7M8 12.8v1.7M14.5 8h-1.7M3.2 8H1.5M12.3 3.7l-1.2 1.2M4.9 11.1l-1.2 1.2M12.3 12.3l-1.2-1.2M4.9 4.9L3.7 3.7"/></svg>
+    </button>
+  </header>
+  <div class="app">
+    <aside class="side" id="side"></aside>
+    <main class="main" id="main"></main>
+    <aside class="drawer" id="drawer"></aside>
+  </div>
+</div>
+<div id="modal"></div>
+<div id="toast"></div>
+
+<script src="app.js"></script>
+</body>
+</html>
