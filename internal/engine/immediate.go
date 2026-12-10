@@ -104,6 +104,23 @@ func (e *Engine) applyImmediate(kind, summary string, build func(backupDir strin
 	return cpID, nil
 }
 
+// planKindMismatch explains that the id belongs to another command. It names
+// both kinds so the user can tell which command the id is for.
+func planKindMismatch(id, got, want string) error {
+	return errf("E_PLAN_STALE", "plan %s is a %s plan, not %s %s plan", id, got, article(want), want)
+}
+
+func article(kind string) string {
+	if kind == "" {
+		return "a"
+	}
+	switch kind[0] {
+	case 'a', 'e', 'i', 'o', 'u':
+		return "an"
+	}
+	return "a"
+}
+
 // planForApply loads a plan, or returns the recorded result when the same
 // plan was already applied. Re-applying is idempotent by design: the outcome
 // is replayed instead of re-executing (and possibly duplicating) its writes.
@@ -112,14 +129,14 @@ func (e *Engine) planForApply(id, kind string) (*model.Plan, map[string]any, []m
 	p, err := e.Store.LoadPlan(id)
 	if err == nil {
 		if p.Kind != kind {
-			return nil, nil, nil, errf("E_PLAN_STALE", "plan %s is not a %s plan", id, kind)
+			return nil, nil, nil, planKindMismatch(id, p.Kind, kind)
 		}
 		return p, nil, nil, nil
 	}
 	c, consumedErr := e.Store.LoadConsumedPlan(id)
 	if consumedErr == nil {
 		if c.Plan.Kind != kind {
-			return nil, nil, nil, errf("E_PLAN_STALE", "plan %s is not a %s plan", id, kind)
+			return nil, nil, nil, planKindMismatch(id, c.Plan.Kind, kind)
 		}
 		res := c.Result
 		if res == nil {
