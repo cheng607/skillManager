@@ -86,29 +86,37 @@ input,select{font:inherit;color:inherit}
 .h5 button{font-size:12px;color:var(--ink-3);font-weight:400;line-height:1;padding:2px 3px;border-radius:5px;transition:.14s var(--ease)}
 .h5 button:hover{color:var(--accent);background:rgba(0,113,227,.08)}
 
-/* 「仓库」既是分区标题也是回到全部 skill 的入口：样式仍按 h5 收敛，
-   只在悬停时透出可点击（底色 + 计数变亮），选中态由计数点出重点。 */
-.h5.sect{width:100%;text-align:left;padding:3px 10px;margin:14px 0 4px;border-radius:7px;
-  color:var(--ink-2);cursor:pointer;transition:.14s var(--ease)}
-.h5.sect:hover{background:rgba(120,120,128,.12)}
-.h5.sect .c{font-size:11px;font-weight:400;color:var(--ink-3);font-variant-numeric:tabular-nums}
-.h5.sect:hover .c{color:var(--ink-2)}
-.h5.sect.on .c{color:var(--accent);opacity:.85}
+/* ── 侧栏分区行（仓库 / 分组） ───────────────────────────────────────
+   这两行不是小标签，而是和分组项一样可以点的条目，所以统一成 30px 高的
+   整宽行（和 .navitem 同高同圆角），不再用 h5 的 11px 细条 —— 原来只有
+   22px 高，字挤在一条窄带里，看着像"点不动"的标题。 */
+.srow{height:30px;width:100%;display:flex;align-items:center;gap:6px;
+  padding:0 10px;border-radius:8px;font-size:12.5px;font-weight:540;
+  color:var(--ink-2);text-align:left;cursor:pointer;user-select:none;
+  transition:.14s var(--ease)}
+.srow:hover{background:rgba(120,120,128,.12)}
+.srow .lbl{flex:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.srow .c{margin-left:auto;font-size:11px;font-weight:400;color:var(--ink-3);font-variant-numeric:tabular-nums}
+/* 「仓库」= 全部 skill：当前就在全量列表时给一层浅灰底，读作"所在的这一档" */
+.srow.sect{margin:10px 0 2px}
+.srow.sect.on{background:rgba(120,120,128,.13);color:var(--ink);font-weight:590}
+.srow.sect.on .c{color:var(--accent)}
 
 /* ── 分组标题可折叠 ────────────────────────────────────────────────
-   标题变成开关，右侧小箭头指示当前状态；收起时把当前所在分组名
-   补在标题右边，免得「选着分组却看不见分组列表」时失去方位。
-   高度用 grid-template-rows 0fr/1fr 过渡，比 max-height 猜数值稳。 */
-.grphead{cursor:pointer;user-select:none}
-/* 「分组」挂在「仓库」下面，是它的子级：把上间距收紧，别和分区标题齐平 */
-.grphead.sub{margin-top:6px}
-.grphead:hover{color:var(--ink-2)}
-.grphead .hl{display:flex;align-items:center;gap:4px;margin-left:-3px}
-.grphead .chev{width:12px;height:12px;flex:none;transition:transform .22s var(--ease)}
+   箭头跟在「分组」两个字右边（不是左边），收起时转 -90°；
+   右侧放动作图标，收起时把当前所在分组名补在图标左边，免得失去方位。
+   展开高度用 grid-template-rows 0fr/1fr 过渡，比 max-height 猜数值稳。 */
+.grphead{margin:2px 0}
+.grphead .hl{display:flex;align-items:center;gap:3px;min-width:0}
+.grphead .chev{width:13px;height:13px;flex:none;color:var(--ink-3);transition:transform .22s var(--ease)}
+.grphead:hover .chev{color:var(--ink-2)}
 .grphead.folded .chev{transform:rotate(-90deg)}
-.grphead .hr{display:flex;align-items:center;gap:6px;min-width:0}
-.grphead .hr em{font-style:normal;font-size:10.5px;font-weight:400;color:var(--ink-3);
-  max-width:90px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.grphead .hr{display:flex;align-items:center;gap:2px;margin-left:auto;min-width:0;overflow:hidden}
+.grphead .hr em{font-style:normal;font-size:10.5px;font-weight:400;color:var(--ink-3);flex:0 1 auto;
+  min-width:0;max-width:96px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-right:4px}
+.grphead .plus{width:19px;height:19px;flex:none;display:flex;align-items:center;justify-content:center;
+  font-size:14px;line-height:1;color:var(--ink-3);border-radius:5px;transition:.14s var(--ease)}
+.grphead .plus:hover{color:var(--accent);background:rgba(0,113,227,.10)}
 .foldbody{display:grid;grid-template-rows:1fr;transition:grid-template-rows .26s var(--ease)}
 .foldbody.closed{grid-template-rows:0fr}
 .foldbody>.foldin{overflow:hidden;min-height:0}

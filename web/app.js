@@ -178,12 +178,12 @@ function renderSide(){
       <div class="p" title="${esc(repo.path||'')}">${esc(repo.path||'未初始化')}</div>
       <div class="s"><em>${DATA.length} 个</em><span>${((repo.bytes||0)/1024).toFixed(0)} KB</span><span>${repo.git?'git 已跟踪':'本地目录'}</span></div>
     </div>
-    <button class="h5 sect${allOn?' on':''}" data-act="allskills" title="显示仓库里全部 skill">
-      <span>仓库</span><span class="c">${DATA.length}</span>
+    <button class="srow sect${allOn?' on':''}" data-act="allskills" title="显示仓库里全部 skill">
+      <span class="lbl">仓库</span><span class="c">${DATA.length}</span>
     </button>
-    <div class="h5 grphead sub${gOpen?'':' folded'}" data-act="togglegrp" title="${gOpen?'收起分组':'展开分组'}">
-      <span class="hl"><svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4.4 6.3l3.6 3.6 3.6-3.6"/></svg>分组</span>
-      <span class="hr">${!gOpen&&state.grp?`<em title="${esc(state.grp)}">${esc(state.grp)}</em>`:''}<button data-act="newgroup" title="新建分组">+</button></span>
+    <div class="srow grphead${gOpen?'':' folded'}" data-act="togglegrp" title="${gOpen?'收起分组':'展开分组'}">
+      <span class="hl"><span class="lbl">分组</span><svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.6 6.4l3.4 3.4 3.4-3.4"/></svg></span>
+      <span class="hr">${!gOpen&&state.grp?`<em title="${esc(state.grp)}">${esc(state.grp)}</em>`:''}<button class="plus" data-act="newgroup" title="新建分组">+</button></span>
     </div>
     <div class="foldbody${gOpen?'':' closed'}"><div class="foldin">
     <div class="nav">
