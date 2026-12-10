@@ -169,9 +169,10 @@ function renderSide(){
   // 分区标题「仓库」留在侧栏；三个分类（全部/启用/停用）搬去主区工具行，
   // 所以标题下面直接接「分组」这个子级，不再有那三行导航。
   const gOpen=state.grpOpen!==false;
-  // 「仓库」这一行既是分区标题，也是「全部 skill」的入口：分组或启用状态筛选
-  // 生效时它会失去高亮，点一下即回到完整列表（和主区「← 返回全部」等效）。
-  const allOn=state.page==='library'&&!state.grp&&!state.flag;
+  // 「仓库」这一行既是分区标题，也是「全部 skill」的入口。高亮只取决于
+  // 「在仓库页还是进了某个分组」——启用/停用只是一个筛选，不该让这一行的
+  // 字重和计数颜色跟着变，否则同一行在三种筛选下长相不一致。
+  const allOn=state.page==='library'&&!state.grp;
   $('#side').innerHTML=`
     <div class="repocard">
       <div class="n"><i></i>我的 skill 仓库</div>
@@ -293,12 +294,11 @@ function viewLibrary(){
   const fOn=f=>(!state.grp&&(state.flag||'')===f)?'on':'';
   const fseg=(label,count,f)=>`<button class="${fOn(f)}" data-page="library" data-flag="${f}"
       title="${f?`只看${label}`:'看全部 skill'}"><span>${label}</span><b>${count}</b></button>`;
-  // 标题固定是「仓库」（进分组时换成组名）；启用/停用只是过滤列表，不换标题、
-  // 也不再挂「← 返回全部」——回全量走侧栏那行「仓库」，副标题交代当前只看什么。
+  // 标题固定是「仓库」（进分组时换成组名）；启用/停用只是过滤列表，既不换标题，
+  // 也不改副标题——否则同一页在三种筛选下读起来像三个不同的页面。当前筛选由
+  // 工具行的分段控件和「N 个结果」交代。
   const title=state.grp?state.grp:'仓库';
   const sub=state.grp?`<span>${list.length} 个 skill</span>`
-    :state.flag==='on'?`<span>只看启用中</span><span class="sep"></span><span>共 ${DATA.length} 个 skill</span>`
-    :state.flag==='off'?`<span>只看已停用</span><span class="sep"></span><span>共 ${DATA.length} 个 skill</span>`
     :`<span>${DATA.length} 个 skill</span><span class="sep"></span><span>${GROUPS.length} 个分组</span><span class="sep"></span><span>${TOOLS.filter(t=>t.linked).length} 个工具读同一目录</span>`;
   return `<div class="phead"><div><h1>${esc(title)}</h1><div class="sub">${sub}</div></div>
     <div class="pactions">
