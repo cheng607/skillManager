@@ -48,6 +48,8 @@ skillm repo apply --plan <id> [--delete-old] # 不带 delete-old 则保留旧仓
 skillm skill list [--group G] [--state on|off] [--q S]
 skillm skill show <id>
 skillm skill new <name> [--desc TEXT]
+#   --desc 可含换行；写入 SKILL.md 时会按 YAML 规则转义（多行用 | 块，含结构字符用引号），
+#   所以描述里出现 "---" 或 "name: ..." 也不会改写 frontmatter
 skillm skill add <路径|URL> [--as NAME] [--move] [--git] [--ref REF] [--yes]
 #   文件夹：默认「复制」进仓库，源目录原样保留（仓库拿到内容快照）
 #   --move 则是「收编」：源目录被移进仓库，之后只有一个位置
