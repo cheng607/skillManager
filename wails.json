@@ -1,7 +1,7 @@
 {
   "$schema": "https://wails.io/schemas/config.v2.json",
-  "name": "skillm-desktop",
-  "outputfilename": "skillm-desktop",
+  "name": "SkillM",
+  "outputfilename": "SkillM",
   "frontend:install": "",
   "frontend:build": "",
   "frontend:dev:watcher": "",
@@ -12,9 +12,9 @@
   },
   "info": {
     "companyName": "skillm",
-    "productName": "skillm",
+    "productName": "SkillM",
     "productVersion": "0.2.0",
     "copyright": "skillm M2",
-    "comments": "Native shell that forwards every action to skillm.exe"
+    "comments": "Desktop app; internal/cli is linked in, so it ships as a single binary"
   }
 }

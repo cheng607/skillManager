@@ -6,31 +6,42 @@ Windows 上的 Skill 单一真相源。把 skill 放进一个仓库，工具目�
 
 核心前提已在本机实测：WorkBuddy 会扫描子项 junction，能从链接路径加载并调用 skill。
 
-## 三个可执行文件
+## 产物：一个 exe，双击即用
 
-| 文件 | 作用 | 说明 |
+| 文件 | 是什么 | 给谁 |
 |---|---|---|
-| `bin/skillm.exe` | core，唯一的业务引擎 | 所有 CLI/GUI 能力都在这里；stdout 单条 JSON，stderr NDJSON 事件 |
-| `bin/skillmui.exe` | 本地 Web 壳 | 只绑 `127.0.0.1:17321`，spawn core 并转发 JSON，不直接碰文件 |
-| `bin/skillm-desktop.exe` | Wails 桌面壳 | 内嵌同一份 `web/`，绑定 `Exec` / `Subscribe`，同样是 core 的薄壳 |
+| `bin/SkillM.exe` | **桌面应用**。引擎 `internal/cli` 链在同一个进程里，不派生第二个二进制；`web/` 也内嵌在这个 exe 里 | 使用者，双击就开 |
+| `bin/cli/skillm.exe` | 终端 CLI，和桌面应用共用同一份 `internal/cli` | 脚本 / CI / e2e |
+| `bin/dev/skillmui.exe` | 本地 Web 预览壳，只绑 `127.0.0.1:17321` | 开发时在浏览器里看 `web/` |
+
+装到系统里当普通桌面应用用（复制 + 桌面/开始菜单快捷方式）：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\win\install.ps1     # 或双击 tools\win\install.cmd
+powershell -ExecutionPolicy Bypass -File tools\win\install.ps1 -Uninstall
+```
+
+装到 `%LOCALAPPDATA%\Programs\SkillM\SkillM.exe`，快捷方式指向那份副本——仓库目录可以随便挪、随便删，都不影响已安装的应用。
 
 构建：
 
 ```bash
-./build.sh                 # 一次构建三个
+./build.sh                 # 三个产物：应用 + CLI + 开发预览壳
 go test ./...              # 单元测试（指纹 / plan / 补偿 / 冲突判定）
 ```
 
-桌面壳需要 CGO 与 WebView2 Runtime；本地 Web 壳只需浏览器。
+桌面应用需要 CGO 与 WebView2 Runtime（Win11 自带）；两个开发产物都不需要 WebView2。
 
-> **桌面壳必须带构建标签**：`CGO_ENABLED=1 go build -tags "desktop,production" -ldflags "-w -s" -o bin/skillm-desktop.exe .`
-> 漏掉 `-tags desktop,production` 时，Wails 会链接一段桩代码——双击只弹「Wails applications will not build without the correct build tags」对话框，点确定还会跳转文档站，窗口永远不出现。`build.sh` 已带该标签。环境变量：`SKILLM_CORE`（core 路径）、`SKILLM_WEB`（前端目录）、`SKILLM_UI_ADDR`（Web 壳地址）、`SKILLM_DESKTOP_SELFTEST=1`（无窗口跑通 Exec 桥接）。
+> **为什么不再并列三个 exe**：GUI 原先 `exec` `skillm.exe` 执行每个动作，于是“装好”意味着两份二进制必须待在一起、版本还得一致，少一个就只剩一句 `skillm.exe not found`。现在 `internal/cli.Run(argv, Options)` 是唯一实现，CLI 和 GUI 都只是它的壳——**单文件，不存在 core 找不到或版本错位**。
+>
+> **桌面壳必须带构建标签**：`CGO_ENABLED=1 go build -tags "desktop,production" -ldflags "-w -s -H windowsgui" -o bin/SkillM.exe .`
+> 漏掉 `-tags desktop,production` 时，Wails 会链接一段桩代码——双击只弹「Wails applications will not build without the correct build tags」对话框，点确定还会跳转文档站，窗口永远不出现。`build.sh` 已带该标签。环境变量：`SKILLM_WEB`（Web 壳的前端目录）、`SKILLM_UI_ADDR`（Web 壳地址）、`SKILLM_CORE`（Web 壳找 core 用）、`SKILLM_DESKTOP_SELFTEST=1`（无窗口跑通 Exec 桥接）。
 
 运行：
 
 ```bash
-./bin/skillmui.exe          # 打开 http://127.0.0.1:17321/
-# 或在自己的桌面上双击 bin\skillm-desktop.exe
+./bin/SkillM.exe            # 桌面应用，双击也行
+./bin/dev/skillmui.exe      # 开发预览：http://127.0.0.1:17321/
 ```
 
 ## 首次使用（新机器）
@@ -38,36 +49,37 @@ go test ./...              # 单元测试（指纹 / plan / 补偿 / 冲突判�
 `bin/` 不入库，克隆下来是空的，先构建（**只需 Go 1.26+，整棵依赖树没有 cgo，不需要 mingw/gcc**）：
 
 ```bash
-./build.sh                 # 三个二进制都产出在 bin/
+./build.sh                 # 产物在 bin/ 下，见上一节
 ```
 
 然后初始化仓库。这一步也可以不做——直接打开界面，首页会给出「先建一个仓库」的引导，点「选择目录并初始化」填个路径就行；命令行等价操作是：
 
 ```bash
-./bin/skillm.exe repo init --path D:/skills   # 目录不存在会自动创建；不给 --path 会拒绝，避免误初始化当前目录
+./bin/cli/skillm.exe repo init --path D:/skills   # 目录不存在会自动创建；不给 --path 会拒绝，避免误初始化当前目录
 ```
 
 顺序建议：**建仓库 → 接入工具 → 放入 skill**。
 
 - 配置落在 `%LOCALAPPDATA%/skillm/config.json`，**不跟着仓库走**，换机器等于从零开始。
 - 工具从 `internal/adapter/data/*.json` 里找它的 skill 目录。`workbuddy.json` 的几个候选路径不匹配时，工具会显示「未找到目录」，这时把自己的目录写进 `%LOCALAPPDATA%/skillm/adapters/<id>.json`（`tool discover` 能扫出机器上大多数位置）。
-- 三个 exe 不能单独拷走：桌面壳要 `web/`（已内嵌，但不含 core），Web 壳要旁边的 `skillm.exe` 和 `../web`。整个仓库目录一起拷。
-- 桌面壳需要 WebView2 Runtime（Win11 自带）；Web 壳只要浏览器，默认 `127.0.0.1:17321`，被占用时用 `SKILLM_UI_ADDR` 换端口。
+- `SkillM.exe` 是自包含的：拷到任何一个目录、发给别人都能直接双击跑（配置与仓库路径还是各机器自己的）。
+- 桌面应用需要 WebView2 Runtime（Win11 自带）；开发用的 Web 壳只要浏览器，默认 `127.0.0.1:17321`，被占用时用 `SKILLM_UI_ADDR` 换端口。
 
 ## 目录结构
 
 ```text
 skillManager/
-├── main.go  icon_*.go  startup_*.go  exec_test.go   桌面壳入口（Wails 要求 main 包在根）
+├── main.go  icon_*.go  startup_*.go  exec_test.go   桌面应用入口（Wails 要求 main 包在根）
 ├── rsrc_windows_amd64.syso                          图标 + 版本资源，由 build/make-icons.sh 生成
 ├── wails.json                                       Wails 工程配置
-├── build.sh                                         一次构建三个二进制
-├── bin/                                             [产物] 三个 exe，不入库
+├── build.sh                                         构建：应用 + CLI + 开发预览壳
+├── bin/                                             [产物] SkillM.exe；cli/ 与 dev/ 子目录，不入库
 ├── build/                                           打包资产：appicon.*、make-icons.sh
 ├── cmd/
-│   ├── skillm/                                      core CLI
-│   └── skillmui/                                    本地 Web 壳
+│   ├── skillm/                                      CLI 薄壳（只做 argv → Run → 退出码）
+│   └── skillmui/                                    本地 Web 预览壳（开发用，spawn CLI）
 ├── internal/
+│   ├── cli/                                         所有命令的唯一实现：Run(argv, Options)
 │   ├── engine/                                      业务引擎：plan/apply、批量、回滚、doctor、检查点
 │   ├── store/                                       仓库读写、锁、账本
 │   ├── adapter/                                     工具适配层，data/workbuddy.json 声明式配置
@@ -77,6 +89,7 @@ skillManager/
 ├── tools/
 │   ├── icon/                                        图标工具：mkico 拼 ico、icoprobe 验 exe 资源、winicon 读窗口图标
 │   ├── e2e/                                         端到端校验脚本（隔离 LOCALAPPDATA，不动真实仓库）
+│   ├── win/                                         安装脚本：装到 %LOCALAPPDATA%、建桌面/开始菜单快捷方式
 │   └── mock/                                        离线渲染用假服务（canned JSON）+ CDP 截图脚本
 └── docs/                                            文档，见 docs/README.md
     ├── 需求分析报告.md  技术方案.md  交互设计.md
@@ -84,7 +97,7 @@ skillManager/
     └── prototype/                                   交互原型 + 逐轮验证截图
 ```
 
-`internal/` 里的包只允许向下依赖（`engine` → `store`/`adapter`/`model`），`cmd/` 与桌面壳都只是它的薄壳，不含业务判断。
+`internal/` 里的包只允许向下依赖（`cli` → `engine` → `store`/`adapter`/`model`），`cmd/`、桌面应用与 Web 壳都不含业务判断。
 
 ## 命令速查
 

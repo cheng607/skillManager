@@ -1,6 +1,6 @@
 // Help text is data, not code paths: one map from command path to usage keeps
 // `--help` and the README from drifting apart.
-package main
+package cli
 
 import (
 	"strings"

@@ -1,26 +1,24 @@
-// skillm-desktop is the native shell. It owns no repository logic: every
-// action is forwarded to skillm.exe via Exec, so the GUI can do exactly what
-// the CLI can. The same web/ assets are also served by cmd/skillmui.
+// skillm-desktop is the native shell. Actions are not forwarded to a second
+// binary: internal/cli is linked into this executable, so the GUI can do exactly
+// what the CLI can while shipping as one file. The same web/ assets are also
+// served by cmd/skillmui for browser-side development.
 package main
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"embed"
 	"encoding/json"
 	"fmt"
-	"io"
 	"os"
-	"os/exec"
-	"path/filepath"
-	"runtime"
 	"strings"
 	"sync"
 
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
 	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
+
+	"skillm/internal/cli"
 )
 
 //go:embed all:web
@@ -29,90 +27,72 @@ var assets embed.FS
 // App exposes only the two methods the design allows.
 type App struct {
 	ctx    context.Context
-	core   string
 	mu     sync.Mutex
 	events map[string][]map[string]any
 }
 
-// Exec forwards argv to the core binary and returns its single JSON result.
+// Exec runs one action in this process and returns its single JSON result.
 // Business errors stay in the result envelope (ok:false) rather than Go error.
 func (a *App) Exec(argv []string) (map[string]any, error) {
 	if len(argv) == 0 {
 		return nil, fmt.Errorf("argv is required")
 	}
 	args := append(append([]string{}, argv...), "--json")
-	cmd := exec.Command(a.core, args...)
-	cmd.Env = os.Environ()
-	stderr, err := cmd.StderrPipe()
-	if err != nil {
-		return nil, err
-	}
-	var stdout bytes.Buffer
-	cmd.Stdout = &stdout
-	if err := cmd.Start(); err != nil {
-		return nil, err
-	}
-	// Stream core NDJSON events to the frontend while it works. The default
-	// 64KB token limit can hang cmd.Wait() on one very long audit line.
-	sc := bufio.NewScanner(stderr)
-	sc.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
-	var stderrTail []string
-	for sc.Scan() {
-		line := sc.Text()
-		stderrTail = append(stderrTail, line)
-		if len(stderrTail) > 8 {
-			stderrTail = stderrTail[len(stderrTail)-8:]
-		}
-		var ev map[string]any
-		if json.Unmarshal(sc.Bytes(), &ev) != nil {
-			continue
-		}
-		if tid, ok := ev["taskId"].(string); ok && tid != "" {
-			a.mu.Lock()
-			if a.events == nil {
-				a.events = map[string][]map[string]any{}
-			}
-			a.events[tid] = append(a.events[tid], ev)
-			if len(a.events[tid]) > 400 {
-				a.events[tid] = a.events[tid][len(a.events[tid])-400:]
-			}
-			// Cap the number of buffered tasks as well: unbounded task ids
-			// (every preview/plan mints one) leak memory over a long session.
-			if len(a.events) > 64 {
-				for k := range a.events {
-					if k != tid {
-						delete(a.events, k)
-					}
-					if len(a.events) <= 64 {
-						break
-					}
-				}
-			}
-			a.mu.Unlock()
-		}
+
+	var stdout, stderr bytes.Buffer
+	emit := func(ev map[string]any) {
+		a.remember(ev)
 		if a.ctx != nil {
 			wailsruntime.EventsEmit(a.ctx, "skillm:event", ev)
 		}
 	}
-	waitErr := cmd.Wait()
-	out, _ := io.ReadAll(&stdout)
-	// Business failures are a normal result envelope on stdout even though the
-	// core exits non-zero. Parse it before looking at the exit status, otherwise
-	// the GUI only sees a bare "exit status 3".
+	// A panic in one action must not take the window down with it: the core is
+	// now part of this process, so convert it into a normal error envelope.
+	code := cli.Run(args, cli.Options{Out: &stdout, Err: &stderr, Emit: emit})
+
 	var result map[string]any
-	if err := json.Unmarshal(out, &result); err == nil {
+	if err := json.Unmarshal(stdout.Bytes(), &result); err == nil {
 		return result, nil
 	}
-	if waitErr != nil {
-		msg := strings.TrimSpace(strings.Join(stderrTail, "\n"))
+	if code != 0 {
+		msg := strings.TrimSpace(stderr.String())
 		if msg == "" {
-			msg = waitErr.Error()
+			msg = fmt.Sprintf("core exited with %d", code)
 		}
 		return map[string]any{
 			"ok": false, "error": map[string]any{"code": "E_CORE", "msg": msg},
 		}, nil
 	}
-	return nil, fmt.Errorf("core returned non-JSON: %w", io.EOF)
+	return nil, fmt.Errorf("core returned non-JSON output")
+}
+
+// remember buffers recent events per task so a late-attaching UI can catch up.
+func (a *App) remember(ev map[string]any) {
+	tid, _ := ev["taskId"].(string)
+	if tid == "" {
+		return
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.events == nil {
+		a.events = map[string][]map[string]any{}
+	}
+	a.events[tid] = append(a.events[tid], ev)
+	if len(a.events[tid]) > 400 {
+		a.events[tid] = a.events[tid][len(a.events[tid])-400:]
+	}
+	// Cap the number of buffered tasks too: every preview/plan mints one, so
+	// unbounded ids would leak memory over a long session.
+	if len(a.events) > 64 {
+		for k := range a.events {
+			if k != tid {
+				delete(a.events, k)
+			}
+			if len(a.events) <= 64 {
+				break
+			}
+		}
+	}
 }
 
 // Subscribe returns buffered structured events for one task, so the UI can
@@ -129,45 +109,11 @@ func (a *App) Subscribe(taskID string) []map[string]any {
 	return out
 }
 
-func (a *App) CorePath() string { return a.core }
-
 // startup wires the context and advertises readiness to the frontend.
 func (a *App) startup(ctx context.Context) { a.ctx = ctx }
 
-func findCore() (string, error) {
-	if v := os.Getenv("SKILLM_CORE"); v != "" {
-		return v, nil
-	}
-	exe, err := os.Executable()
-	if err != nil {
-		return "", err
-	}
-	dir := filepath.Dir(exe)
-	candidates := []string{
-		filepath.Join(dir, "skillm.exe"),
-		filepath.Join(dir, "skillm"),
-		filepath.Join(dir, "..", "bin", "skillm.exe"),
-		filepath.Join(dir, "..", "bin", "skillm"),
-		filepath.Join(".", "bin", "skillm.exe"),
-		filepath.Join(".", "bin", "skillm"),
-	}
-	for _, c := range candidates {
-		if _, err := os.Stat(c); err == nil {
-			return c, nil
-		}
-	}
-	if runtime.GOOS == "windows" {
-		return "", fmt.Errorf("skillm.exe not found; looked in %s", strings.Join(candidates, ", "))
-	}
-	return "", fmt.Errorf("core not found")
-}
-
 func main() {
-	core, err := findCore()
-	if err != nil {
-		fatal("skillm 启动失败", err)
-	}
-	app := &App{core: core}
+	app := &App{}
 
 	// Wails 把窗口类图标写死成系统占位图，得在窗口出现后自己覆盖（见 icon_windows.go）。
 	installWindowIcon()
@@ -185,9 +131,9 @@ func main() {
 	}
 
 	if os.Getenv("SKILLM_DESKTOP_DEBUG") == "1" {
-		fmt.Fprintln(os.Stderr, "desktop: starting wails.Run, core=", core)
+		fmt.Fprintln(os.Stderr, "desktop: starting wails.Run, core=in-process")
 	}
-	err = wails.Run(&options.App{
+	err := wails.Run(&options.App{
 		Title:            "skillm · skill 仓库",
 		Width:            1120,
 		Height:           720,

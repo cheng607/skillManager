@@ -3,7 +3,7 @@
 # everything lives under a temp dir with LOCALAPPDATA redirected there.
 set -uo pipefail
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-BIN=$REPO_ROOT/bin/skillm.exe
+BIN=$REPO_ROOT/bin/cli/skillm.exe
 T=$(mktemp -d)
 export LOCALAPPDATA="$T/la"
 mkdir -p "$T/la"

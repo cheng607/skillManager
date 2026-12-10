@@ -21,7 +21,7 @@ var (
 func fatal(title string, err error) {
 	msg := err.Error()
 	if exe, e := os.Executable(); e == nil {
-		log := filepath.Join(filepath.Dir(exe), "skillm-desktop.log")
+		log := filepath.Join(filepath.Dir(exe), "SkillM.log")
 		if werr := os.WriteFile(log, []byte(title+"\n"+msg+"\n"), 0o644); werr == nil {
 			msg += "\n\n详情已写入 " + log
 		}

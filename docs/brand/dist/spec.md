@@ -157,12 +157,12 @@ Windows 的 GRPICON 只对 **256×256** 这一档可靠支持 PNG 压缩帧；
 # 1) 结构：帧格式、尺寸、id 映射
 python - <<'PY'
 import struct
-d=open('bin/skillm-desktop.exe','rb').read()   # 或 build/appicon.ico
+d=open('bin/SkillM.exe','rb').read()   # 或 build/appicon.ico
 # 见 tools/icon/icoprobe 的输出更省事
 PY
 
 # 2) 真机：让 Windows 自己画一遍 16/32，导出 PNG 肉眼看
-go run ./tools/icon/icoprobe bin/skillm-desktop.exe docs/brand/dist
+go run ./tools/icon/icoprobe bin/SkillM.exe docs/brand/dist
 ```
 
 `tools/icon/icoprobe` 会打印 `ExtractIconEx` 报告的图标数，并把系统渲染结果写成

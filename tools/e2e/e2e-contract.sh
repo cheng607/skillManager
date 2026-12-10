@@ -12,8 +12,8 @@ set -u
 
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 BIN=${BIN:-$REPO_ROOT/bin}
-SKILLM="$BIN/skillm.exe"
-UI="$BIN/skillmui.exe"
+SKILLM="$BIN/cli/skillm.exe"
+UI="$BIN/dev/skillmui.exe"
 ROOT=$(mktemp -d) || exit 1
 export LOCALAPPDATA="$ROOT/la"
 mkdir -p "$LOCALAPPDATA"

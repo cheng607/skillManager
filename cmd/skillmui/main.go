@@ -309,9 +309,13 @@ func corePath() (string, error) {
 		return "", err
 	}
 	dir := filepath.Dir(exe)
+	// 构建产物的布局：bin/dev/skillmui.exe 找 bin/cli/skillm.exe；直接放在
+	// 源码树里 `go run` 时则回落到 bin/ 或 ./bin/。桌面壳不走这条路 ——
+	// internal/cli 已经链进 SkillM.exe，不需要第二个二进制。
 	candidates := []string{
 		filepath.Join(dir, "skillm.exe"),
 		filepath.Join(dir, "skillm"),
+		filepath.Join(dir, "..", "cli", "skillm.exe"),
 		filepath.Join(dir, "..", "bin", "skillm.exe"),
 		filepath.Join(dir, "bin", "skillm.exe"),
 	}
