@@ -1,0 +1,108 @@
+# 命令行参考
+
+桌面应用里能做的事，命令行都能做——两边调的是同一个 `internal/cli`（[技术方案.md](技术方案.md) 里的进程模型）。本文档给脚本、CI 和人手操作用，包含命令、过滤语义、退出码、事件流、存储布局与崩溃恢复流程。
+
+`bin/cli/skillm.exe` 不是发行产物，需要时自己构建：
+
+```bash
+./build.sh cli                  # → bin/cli/skillm.exe
+# 或者不落 bin，直接跑源码
+go run ./cmd/skillm repo info
+```
+
+所有命令支持 `--json`（默认即 JSON）与 `--help`。写盘命令是 `plan → apply` 两段：`plan` 只读、不落盘，`apply` 必须带 `--plan <id>`。脚本里想一步到位就加 `--yes`（生成计划后立即执行），只想看会发生什么就加 `--dry-run`（跑同样的预检、列出 WriteOp，不写盘也不落计划）。
+
+## 命令
+
+```bash
+# 仓库
+skillm repo init --path D:/skills           # --path 必须显式；--here 表示"就用当前目录"
+skillm repo info
+skillm repo move --to E:/skills              # plan
+skillm repo apply --plan <id> [--delete-old] # 不带 delete-old 则保留旧仓
+
+# skill 与分组
+skillm skill list [--group G] [--state on|off] [--q S]
+skillm skill show <id>
+skillm skill new <name> [--desc TEXT]
+#   --desc 可含换行；写入 SKILL.md 时会按 YAML 规则转义（多行用 | 块，含结构字符用引号），
+#   所以描述里出现 "---" 或 "name: ..." 也不会改写 frontmatter
+skillm skill add <路径|URL> [--as NAME] [--move] [--git] [--ref REF] [--yes]
+#   文件夹：默认「复制」进仓库，源目录原样保留（仓库拿到内容快照）
+#   --move 则是「收编」：源目录被移进仓库，之后只有一个位置
+#   --git 配合 --ref 可指定分支或标签（浅克隆 --depth 1 --branch REF）
+#   预演阶段会 ls-remote 校验：仓库打不开或分支/标签不存在直接失败（E_GIT_SOURCE / E_GIT_REF_NOT_FOUND），
+#   不会先给出一份 apply 必然失败的计划
+skillm skill apply --plan <id>
+skillm skill remove <id>
+skillm skill set-group <id> <组名|null>
+skillm skill enable <id> | skillm skill disable <id>
+skillm skill upstream <id>
+skillm group list|create|rename|delete|reorder
+
+# 工具与接入
+skillm tool list|detect|scan --tool workbuddy
+skillm tool adapter list|show <id>|test <id>|save --file <json>|remove <id>|restore <id>
+skillm bind plan --skill S --tool T
+skillm bind apply --plan <id>
+skillm unbind plan --skill S --tool T
+skillm unbind apply --plan <id>
+skillm verify [--tool T]
+#   工具名拼错会直接报 E_UNSUPPORTED_TOOL（exit 1），不会返回「0 条链接，一切正常」
+
+# 批量（每项仍保留自己的预演与检查点）
+skillm batch plan --skills a,b,c --tool workbuddy --op bind|unbind|remove
+skillm batch apply --plan <id>
+
+# 体检、检查点、崩溃恢复
+skillm doctor
+skillm checkpoint list|show|diff <id>|restore <id>
+skillm checkpoint apply --plan <id>
+skillm recover status
+skillm recover plan <txnId>
+skillm recover apply --plan <id>
+skillm recover keep <txnId>
+
+# 帮助
+skillm --help | skillm <命令> --help | skillm help exits
+```
+
+`skill list` 的过滤在合并磁盘与 meta 之后进行，`count` 是过滤后条数、`total` 是仓库总数：
+
+```bash
+skillm skill list --group 文档 --state on --q pdf
+```
+
+退出码（`0/1/2/3` 的映射定义在 `internal/engine/exitcode.go`，`skillm help exits` 也会打印）：
+
+| 码 | 含义 | 典型错误码 |
+|---|---|---|
+| 0 | 成功 | — |
+| 1 | 业务失败，状态未变，改输入可重试 | `E_NOT_FOUND`、`E_FRONTMATTER`、`E_UNSUPPORTED_OP`、`E_UNSUPPORTED_TOOL`、`E_GIT_SOURCE`、`E_GIT_REF_NOT_FOUND` |
+| 2 | 用法错误：未知命令/flag、缺参数、非法取值 | `E_USAGE` |
+| 3 | 需要人工干预：磁盘/账本/计划不一致，原样重试无用 | `E_PLAN_STALE`、`E_RECOVERY_PENDING`、`E_PRECHECK_FAILED`、`E_VERIFY_FAILED`、`*_DRIFT`、`*_OCCUPIED`、`E_LOCKED` |
+
+事件流示例（stderr 上逐行 NDJSON，stdout 始终只有一条结果 JSON）：
+
+```
+{"event":"progress","taskId":"…","step":1,"total":2,"phase":"done","op":"link.create","msg":"…"}
+{"event":"result","taskId":"…","ok":true}
+```
+
+## 存储布局
+
+- 仓库内 `D:/skills/.skillm/`：`repo.json`、`meta.json`（分组/标签/来源/commit）、`.gitignore` —— 可入 git。
+- 机器级 `%LOCALAPPDATA%/skillm/`：`config.json`（仓库路径）、`ledger.json`（链接账本）、`plans/`、`checkpoints/`、`backups/`、`logs/`、`lock` —— 不入 git。
+
+指纹分两层：`contentHash` 排除 WorkBuddy 写入的 `BUILD_INFO.json`、`.DS_Store`、`Thumbs.db`、`.git`；raw hash 含全部。
+
+## 写入协议与恢复
+
+`plan` → 全局锁 → precheck 复核 → 备份 → 逐 op 执行（每步写审计日志与 progress 事件）→ 回读哈希/链接目标 → 写账本与检查点。任一步失败逆序补偿并写失败标记。
+
+进程被杀会留下 `txn.start` 而无终止事件：`doctor` 报 `E_RECOVERY_PENDING`，此后所有 `apply` 被阻断（退出码 3），必须显式选择：
+
+- `recover plan <txnId>` → `recover apply --plan <id>`：回滚已完成的步骤；
+- `recover keep <txnId>`：保留现状并清掉失效锁。
+
+引擎**不自动决定**。检查点 `restore` 同时比对账本哈希与磁盘实际状态，迁移检查点拒绝直接恢复并引导反向迁移。

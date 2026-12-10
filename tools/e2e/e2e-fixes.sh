@@ -3,8 +3,13 @@
 # everything lives under a temp dir with LOCALAPPDATA redirected there.
 set -uo pipefail
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-BIN=$REPO_ROOT/bin/cli/skillm.exe
 T=$(mktemp -d)
+# 被测 CLI 建在临时目录里，跑完不需要留着；bin/ 只保留发行用的 SkillM.exe。
+BIN=${BIN:-$T/bin/cli/skillm.exe}
+if [ ! -x "$BIN" ]; then
+  echo "  building cli into ${BIN%/cli/skillm.exe} ..."
+  OUT="${BIN%/cli/skillm.exe}" bash "$REPO_ROOT/build.sh" cli >/dev/null || exit 1
+fi
 export LOCALAPPDATA="$T/la"
 mkdir -p "$T/la"
 R="$T/repo"

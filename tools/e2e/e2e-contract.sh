@@ -11,10 +11,15 @@
 set -u
 
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-BIN=${BIN:-$REPO_ROOT/bin}
+ROOT=$(mktemp -d) || exit 1
+# 被测产物默认建在本次临时目录里（随 ROOT 一起删），bin/ 只保留发行用的 SkillM.exe。
+BIN=${BIN:-$ROOT/bin}
 SKILLM="$BIN/cli/skillm.exe"
 UI="$BIN/dev/skillmui.exe"
-ROOT=$(mktemp -d) || exit 1
+if [ ! -x "$SKILLM" ] || [ ! -x "$UI" ]; then
+  echo "  building cli + dev shell into $BIN ..."
+  OUT="$BIN" bash "$REPO_ROOT/build.sh" dev >/dev/null || exit 1
+fi
 export LOCALAPPDATA="$ROOT/la"
 mkdir -p "$LOCALAPPDATA"
 pass=0
@@ -168,7 +173,8 @@ fi
 echo "== 8. web shell parity =="
 if command -v curl >/dev/null 2>&1; then
   ADDR=127.0.0.1:17399
-  SKILLM_UI_ADDR="$ADDR" SKILLM_CORE="$SKILLM" "$UI" >"$ROOT/ui.log" 2>&1 &
+  # 产物建在临时目录里，web/ 不在 exe 旁边，显式指过去（脚本中途 cd 过，相对的 ./web 也不可靠）
+  SKILLM_UI_ADDR="$ADDR" SKILLM_CORE="$SKILLM" SKILLM_WEB="$REPO_ROOT/web" "$UI" >"$ROOT/ui.log" 2>&1 &
   UIPID=$!
   for _ in $(seq 1 40); do
     TOKEN=$(grep -o 'bearer token: .*' "$ROOT/ui.log" 2>/dev/null | awk '{print $3}')

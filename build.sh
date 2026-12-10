@@ -1,27 +1,51 @@
 #!/usr/bin/env bash
-# Build the shipping app and the two developer binaries.
+# Build the desktop app — the only thing a user runs.
 #
-#   bin/SkillM.exe       桌面应用；core 已链进同一个进程，单文件双击即用
-#   bin/cli/skillm.exe   终端 CLI（脚本、CI、e2e 用）
-#   bin/dev/skillmui.exe 本地 Web 预览壳（开发时在浏览器里看 web/ 用）
+#   ./build.sh          bin/SkillM.exe 桌面应用（默认，也是唯一的发行产物）
+#   ./build.sh cli      bin/cli/skillm.exe 终端 CLI（脚本、CI 用）
+#   ./build.sh dev      bin/cli/ + bin/dev/skillmui.exe 浏览器预览壳（开发前端用）
+#   ./build.sh all      三样全出
 #
-# Desktop requires CGO + the WebView2 runtime.
+# 环境变量 OUT 可改输出根目录（e2e 用它把产物丢进临时目录，不弄脏 bin/）。
+# 桌面应用需要 CGO + WebView2 运行时；cli 与 dev 都是纯 Go，不需要 cgo。
 set -euo pipefail
 cd "$(dirname "$0")"
-mkdir -p bin/cli bin/dev
 
-echo "[1/3] cli (bin/cli/skillm.exe)"
-go build -o bin/cli/skillm.exe ./cmd/skillm
+OUT=${OUT:-bin}
+WHAT=${1:-app}
+case "$WHAT" in
+  app|cli|dev|all) ;;
+  *) echo "usage: ./build.sh [app|cli|dev|all]" >&2; exit 2 ;;
+esac
 
-echo "[2/3] dev web shell (bin/dev/skillmui.exe)"
-go build -o bin/dev/skillmui.exe ./cmd/skillmui
+build_app() {
+  echo "[app] $OUT/SkillM.exe（桌面应用，双击即用）"
+  mkdir -p "$OUT"
+  # -tags desktop,production 是硬要求：漏掉会链进 Wails 的桩代码，双击只弹
+  # 「Wails applications will not build without the correct build tags」，窗口永不出。
+  # -H windowsgui 按 GUI 子系统链接，双击不弹黑窗（否则 WebView2 日志会从控制台冒出来）。
+  CGO_ENABLED=1 go build -tags "desktop,production" -ldflags "-w -s -H windowsgui" -o "$OUT/SkillM.exe" .
+}
 
-echo "[3/3] desktop app (bin/SkillM.exe)"
-# -tags desktop,production is mandatory. Plain `go build` links Wails' stub
-# app, which only pops an "incorrect build tags" message box and exits.
-# -H windowsgui：按 GUI 子系统链接，双击时不弹黑窗（缺了它就是 console 程序，
-# WebView2 的日志全从这个控制台里冒出来）。
-CGO_ENABLED=1 go build -tags "desktop,production" -ldflags "-w -s -H windowsgui" -o bin/SkillM.exe .
+build_cli() {
+  echo "[cli] $OUT/cli/skillm.exe（终端 CLI，脚本/CI 用）"
+  mkdir -p "$OUT/cli"
+  go build -o "$OUT/cli/skillm.exe" ./cmd/skillm
+}
 
-echo "done:"
-ls -lh bin/ bin/cli/ bin/dev/
+build_dev() {
+  build_cli
+  echo "[dev] $OUT/dev/skillmui.exe（浏览器预览壳，仅开发用）"
+  mkdir -p "$OUT/dev"
+  go build -o "$OUT/dev/skillmui.exe" ./cmd/skillmui
+}
+
+case "$WHAT" in
+  app) build_app ;;
+  cli) build_cli ;;
+  dev) build_dev ;;
+  all) build_app; build_cli; build_dev ;;
+esac
+
+echo "--- $OUT"
+find "$OUT" -name '*.exe' -maxdepth 3 -printf '%p  %s bytes\n' 2>/dev/null || ls -R "$OUT"
