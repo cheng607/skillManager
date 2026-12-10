@@ -66,10 +66,13 @@ func TestFolderCopyImportKeepsSourceAndRecordsMode(t *testing.T) {
 	}
 }
 
-// --ref must reach `git clone --branch`, not only the preview note.
+// --ref must reach `git clone --branch`, not only the preview note. The source
+// has to be a real repository now that planning validates it.
 func TestGitPlanPassesRefToCloneOp(t *testing.T) {
 	e, _ := testEngine(t)
-	p, err := e.SkillGitPlan("https://example.invalid/org/skill.git", "demo", "feature/x")
+	upstream := gitFixture(t)
+	runGit(t, upstream, "checkout", "-q", "-b", "release/1.0")
+	p, err := e.SkillGitPlan(upstream, "demo", "release/1.0")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,10 +80,10 @@ func TestGitPlanPassesRefToCloneOp(t *testing.T) {
 		t.Fatalf("expected one op, got %+v", p.Ops)
 	}
 	op := p.Ops[0]
-	if op.Kind != "feature/x" {
+	if op.Kind != "release/1.0" {
 		t.Fatalf("git.clone op must carry the ref (got %q); executor reads ref from op.Kind", op.Kind)
 	}
-	if !strings.Contains(op.Note, "--branch feature/x") {
+	if !strings.Contains(op.Note, "--branch release/1.0") {
 		t.Fatalf("preview note does not show the branch: %q", op.Note)
 	}
 }

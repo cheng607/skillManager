@@ -157,13 +157,46 @@ func (s *Store) SavePlan(p *model.Plan) error {
 }
 
 // LoadPlan loads a persisted plan.
+// LoadPlan reads a live plan by id.
+//
+// A missing id is a usage error, not a stale plan: `apply` without `--plan`
+// used to build the path plans/.json, fail on the OS error and surface the raw
+// Windows message as E_PLAN_STALE (exit 3). Ids are also restricted to the
+// stamp-shortid shape so "../../meta" cannot be read as a plan.
 func (s *Store) LoadPlan(id string) (*model.Plan, error) {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return nil, fmt.Errorf("E_USAGE: --plan <id> is required (run the matching plan command first)")
+	}
+	if !validPlanID(id) {
+		return nil, fmt.Errorf("E_USAGE: invalid plan id %q", id)
+	}
+	path := filepath.Join(s.PlansDir, id+".json")
+	if _, err := os.Stat(path); err != nil {
+		return nil, fmt.Errorf("E_PLAN_STALE: plan %s not found; run `skillm plan list`", id)
+	}
 	var p model.Plan
-	err := util.ReadJSON(filepath.Join(s.PlansDir, id+".json"), &p)
-	if err != nil {
-		return nil, fmt.Errorf("E_PLAN_STALE: plan %s not found: %w", id, err)
+	if err := util.ReadJSON(path, &p); err != nil {
+		return nil, fmt.Errorf("E_PLAN_STALE: plan %s cannot be read: %v", id, err)
 	}
 	return &p, nil
+}
+
+// validPlanID accepts the ids stamps produce (20261210T111500-ab12cd34) and
+// rejects anything that could escape the plans directory.
+func validPlanID(id string) bool {
+	if id == "" || id == "." || id == ".." || len(id) > 96 {
+		return false
+	}
+	for _, r := range id {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9':
+		case r == '-', r == '_', r == '.':
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 // LoadConsumedPlan returns the receipt of a successfully applied plan, if any.

@@ -6,11 +6,17 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
-// PlanCancel drops a plan and every sub-plan it owns. It is safe to call for
-// an already-consumed or missing plan: there is nothing left to cancel.
+// PlanCancel drops a plan and every sub-plan it owns. A missing plan is only
+// tolerated when an id was actually given — there is nothing left to cancel —
+// but an empty id is a usage error, not a silent success.
 func (e *Engine) PlanCancel(planID string) (map[string]any, error) {
+	planID = strings.TrimSpace(planID)
+	if planID == "" {
+		return nil, errf("E_USAGE", "plan cancel 需要 --plan <id>")
+	}
 	lock, err := e.Store.AcquireLock("plan.cancel " + planID)
 	if err != nil {
 		return nil, err
@@ -19,7 +25,12 @@ func (e *Engine) PlanCancel(planID string) (map[string]any, error) {
 
 	removed := 0
 	p, err := e.Store.LoadPlan(planID)
-	if err == nil {
+	switch {
+	case err != nil && strings.HasPrefix(err.Error(), "E_USAGE"):
+		// A malformed id is a usage error, not "already cancelled": reporting
+		// success for "../../meta" would hide the typo.
+		return nil, err
+	case err == nil:
 		if p.Kind == "batch" {
 			var subs []string
 			if json.Unmarshal([]byte(p.Payload["subPlans"]), &subs) == nil {

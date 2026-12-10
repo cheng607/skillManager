@@ -54,6 +54,8 @@ skillm skill add <路径|URL> [--as NAME] [--move] [--git] [--ref REF] [--yes]
 #   文件夹：默认「复制」进仓库，源目录原样保留（仓库拿到内容快照）
 #   --move 则是「收编」：源目录被移进仓库，之后只有一个位置
 #   --git 配合 --ref 可指定分支或标签（浅克隆 --depth 1 --branch REF）
+#   预演阶段会 ls-remote 校验：仓库打不开或分支/标签不存在直接失败（E_GIT_SOURCE / E_GIT_REF_NOT_FOUND），
+#   不会先给出一份 apply 必然失败的计划
 skillm skill apply --plan <id>
 skillm skill remove <id>
 skillm skill set-group <id> <组名|null>
@@ -69,6 +71,7 @@ skillm bind apply --plan <id>
 skillm unbind plan --skill S --tool T
 skillm unbind apply --plan <id>
 skillm verify [--tool T]
+#   工具名拼错会直接报 E_UNSUPPORTED_TOOL（exit 1），不会返回「0 条链接，一切正常」
 
 # 批量（每项仍保留自己的预演与检查点）
 skillm batch plan --skills a,b,c --tool workbuddy --op bind|unbind|remove
@@ -98,7 +101,7 @@ skillm skill list --group 文档 --state on --q pdf
 | 码 | 含义 | 典型错误码 |
 |---|---|---|
 | 0 | 成功 | — |
-| 1 | 业务失败，状态未变，改输入可重试 | `E_NOT_FOUND`、`E_FRONTMATTER`、`E_UNSUPPORTED_OP` |
+| 1 | 业务失败，状态未变，改输入可重试 | `E_NOT_FOUND`、`E_FRONTMATTER`、`E_UNSUPPORTED_OP`、`E_UNSUPPORTED_TOOL`、`E_GIT_SOURCE`、`E_GIT_REF_NOT_FOUND` |
 | 2 | 用法错误：未知命令/flag、缺参数、非法取值 | `E_USAGE` |
 | 3 | 需要人工干预：磁盘/账本/计划不一致，原样重试无用 | `E_PLAN_STALE`、`E_RECOVERY_PENDING`、`E_PRECHECK_FAILED`、`E_VERIFY_FAILED`、`*_DRIFT`、`*_OCCUPIED`、`E_LOCKED` |
 

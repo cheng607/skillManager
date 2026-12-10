@@ -940,10 +940,19 @@ func (e *Engine) UnbindApply(planID string) (map[string]any, error) {
 // ---------------------------------------------------------------- verify
 
 // Verify checks ownership, junction target and content fingerprint of entries.
+//
+// A tool that exists nowhere is rejected instead of returning an empty report:
+// "0 entries, ok:true" made a typo look like a clean bill of health.
 func (e *Engine) Verify(tool string) (map[string]any, error) {
+	tool = strings.TrimSpace(tool)
 	l, err := e.Store.LoadLedger()
 	if err != nil {
 		return nil, err
+	}
+	if tool != "" {
+		if err := e.checkToolKnown(tool, l); err != nil {
+			return nil, err
+		}
 	}
 	reports := make([]map[string]any, 0)
 	okCount := 0
@@ -995,6 +1004,33 @@ func (e *Engine) Verify(tool string) (map[string]any, error) {
 func pathExists(p string) bool {
 	_, err := os.Lstat(p)
 	return err == nil
+}
+
+// checkToolKnown rejects a tool id that has no adapter and no ledger entry.
+// Ledger entries alone are enough: an adapter may be deleted or hidden while
+// its projections still exist, and verify must keep reporting on those.
+func (e *Engine) checkToolKnown(tool string, l *model.Ledger) error {
+	if _, err := adapter.Load(tool); err == nil {
+		return nil
+	}
+	for _, en := range l.Entries {
+		if en.Tool == tool {
+			return nil
+		}
+	}
+	be := errf("E_UNSUPPORTED_TOOL", "没有名为 %q 的工具", tool)
+	switch {
+	case adapter.Hidden(tool):
+		be.Hint = "该内置工具已被移除，`skillm tool adapter restore --tool " + tool + "` 可恢复"
+	default:
+		ids := adapter.All()
+		if len(ids) > 0 {
+			be.Hint = "可用工具：" + strings.Join(ids, ", ") + "；`skillm tool list` 查看详情"
+		} else {
+			be.Hint = "`skillm tool list` 查看已安装工具，`skillm tool adapter save` 可导入自定义适配器"
+		}
+	}
+	return be
 }
 
 // bindingsOf returns every ledger entry projecting the given skill.

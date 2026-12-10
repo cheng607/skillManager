@@ -2,7 +2,9 @@
 package engine
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -260,6 +262,87 @@ func gitRun(dir string, args ...string) (string, error) {
 	return strings.TrimSpace(string(out)), nil
 }
 
+// gitCheckTimeout bounds the plan-time remote probe: a plan must not hang for
+// minutes because a host is unreachable.
+const gitCheckTimeout = 20 * time.Second
+
+// gitRunBounded runs git with a deadline and reports its exit code, which is how
+// ls-remote distinguishes "no such ref" (2) from "cannot reach the repo".
+func gitRunBounded(d time.Duration, dir string, args ...string) (string, int, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), d)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "git", args...)
+	if dir != "" {
+		cmd.Dir = dir
+	}
+	out, err := cmd.CombinedOutput()
+	code := 0
+	if err != nil {
+		var ee *exec.ExitError
+		if errors.As(err, &ee) {
+			code = ee.ExitCode()
+		} else {
+			code = -1
+		}
+	}
+	if ctx.Err() == context.DeadlineExceeded {
+		return strings.TrimSpace(string(out)), code, fmt.Errorf("git 超时（%s）", d)
+	}
+	return strings.TrimSpace(string(out)), code, err
+}
+
+// firstLine keeps a hint on one line: git's fatal messages are multi-line and
+// bury the actual cause in boilerplate.
+func firstLine(s string) string {
+	for _, line := range strings.Split(s, "\n") {
+		if line = strings.TrimSpace(line); line != "" {
+			return line
+		}
+	}
+	return ""
+}
+
+// checkGitSource proves the URL is a cloneable repository and, when ref is set,
+// that the branch or tag exists. Without this the plan said ok:true and the
+// clone only failed at apply time, which makes the preview a lie.
+func (e *Engine) checkGitSource(url, ref string) error {
+	args := []string{"ls-remote", "--exit-code"}
+	if ref != "" {
+		// A ref is either a branch or a tag; check both the way clone --branch
+		// resolves them.
+		args = append(args, "--heads", "--tags")
+	} else {
+		args = append(args, "--heads")
+	}
+	args = append(args, "--", url)
+	if ref != "" {
+		args = append(args, ref)
+	}
+	out, code, err := gitRunBounded(gitCheckTimeout, "", args...)
+	fail := func(c, msg string, hint string) error {
+		be := errf(c, "%s", msg)
+		be.Hint = hint
+		return be
+	}
+	switch {
+	case err != nil && code == 2 && ref != "":
+		return fail("E_GIT_REF_NOT_FOUND", fmt.Sprintf("远端 %s 没有分支或标签 %q", url, ref),
+			"用 `git ls-remote --heads "+url+"` 查看分支，标签加 --tags；分支名区分大小写")
+	case err != nil && code == 2:
+		return fail("E_GIT_SOURCE", fmt.Sprintf("%s 没有可克隆的分支", url),
+			"空仓库无法 clone；确认这是代码仓库而不是普通目录")
+	case err != nil:
+		detail := firstLine(out)
+		if detail == "" {
+			detail = firstLine(err.Error())
+		}
+		return fail("E_GIT_SOURCE", fmt.Sprintf("无法访问仓库 %s", url), "git 输出："+detail)
+	case strings.TrimSpace(out) == "":
+		return fail("E_GIT_SOURCE", fmt.Sprintf("%s 没有可克隆的引用", url), "空仓库无法 clone")
+	}
+	return nil
+}
+
 // SkillGitPlan prepares a shallow clone of a git repository into the repo.
 // The clone lands directly in the final directory; apply writes metadata with
 // the source commit so upstream comparison stays possible.
@@ -291,6 +374,11 @@ func (e *Engine) SkillGitPlan(rawURL, as, ref string) (*model.Plan, error) {
 	dst := filepath.Join(p, name)
 	if _, err := os.Lstat(dst); err == nil {
 		return nil, errf("E_PRECHECK_FAILED", "repo already has %s", dst)
+	}
+	// Ask the remote before promising anything: a plain folder or a mistyped
+	// branch has to fail here, while the user is still looking at the preview.
+	if err := e.checkGitSource(url, ref); err != nil {
+		return nil, err
 	}
 	args := []string{"clone", "--depth", "1"}
 	if ref != "" {

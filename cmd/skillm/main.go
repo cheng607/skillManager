@@ -95,9 +95,12 @@ func errorInfo(err error) *model.ErrorInfo {
 	}
 	msg := err.Error()
 	code := "E_INTERNAL"
+	// Packages in this repo raise plain errors as "E_CODE: text". Split the code
+	// off so the message shown to the user is the text alone, not a doubled code.
 	if strings.HasPrefix(msg, "E_") {
 		if i := strings.IndexByte(msg, ':'); i > 0 {
 			code = msg[:i]
+			msg = strings.TrimSpace(msg[i+1:])
 		}
 	}
 	return &model.ErrorInfo{Code: code, Msg: msg}
@@ -174,6 +177,26 @@ func dispatch(e *engine.Engine, args []string, f map[string]string) (map[string]
 	var rest []string
 	if len(args) > 2 {
 		rest = args[2:]
+	}
+	// Every `apply` subcommand takes --plan; none can work without it. Checked
+	// once here so a missing (or empty) value is reported as a usage error with
+	// the command name, instead of bubbling up as a stale plan.
+	if cmd == "apply" && strings.TrimSpace(f["--plan"]) == "" {
+		be := &engine.BizError{
+			Code: "E_USAGE",
+			Msg:  fmt.Sprintf("%s apply 需要 --plan <id>", group),
+		}
+		hints := map[string]string{
+			"repo":       "repo move --to E:/skills 先出计划（--yes 可一步完成）",
+			"skill":      "skill add <路径> --yes 一步完成；或先 skill add 出计划",
+			"bind":       "bind plan --skill S --tool T（--yes 可一步完成）",
+			"unbind":     "unbind plan --skill S --tool T（--yes 可一步完成）",
+			"batch":      "batch plan --skills a,b --tool T --op bind（--yes 可一步完成）",
+			"recover":    "recover plan <txnId> 先把待恢复事务转成回滚计划",
+			"checkpoint": "checkpoint restore <checkpointId> 先按检查点生成计划",
+		}
+		be.Hint = hints[group] + "；`skillm plan list` 可查当前未使用的计划"
+		return nil, "", nil, be
 	}
 
 	switch group {

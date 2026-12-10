@@ -5,6 +5,8 @@
 #   3. frontmatter block scalars are folded, nested keys stay nested
 #   4. repo init refuses to use the working directory silently
 #   5. web shell accepts tool adapter show/test like the CLI does
+#   6. apply without --plan is a usage error, not a stale plan
+#   7. verify rejects an unknown tool; skill add --git validates the remote/ref
 # Everything runs inside a throwaway LOCALAPPDATA; the real repo is untouched.
 set -u
 
@@ -122,7 +124,47 @@ ck "adapter show rc" "$rc" 0
 run "$SKILLM" tool adapter test workbuddy
 ck "adapter test rc" "$rc" 0
 
-echo "== 7. web shell parity =="
+echo "== 7. 参数守卫（apply 缺 --plan / verify 拼错工具 / git 预演）=="
+for sub in "repo apply" "skill apply" "bind apply" "unbind apply" "batch apply" "recover apply" "checkpoint apply"; do
+  run "$SKILLM" $sub
+  ck "$sub without --plan rc" "$rc" 2
+  ckc "$sub code is E_USAGE" "$out" "E_USAGE"
+done
+run "$SKILLM" bind apply --plan ""
+ck "empty --plan rc" "$rc" 2
+ckc "empty --plan code" "$out" "E_USAGE"
+run "$SKILLM" bind apply --plan "../../meta"
+ck "path traversal plan rc" "$rc" 2
+ckc "traversal has no OS path" "$out" "invalid plan id"
+run "$SKILLM" verify --tool workbudy
+ck "verify unknown tool rc" "$rc" 1
+ckc "verify unknown tool code" "$out" "E_UNSUPPORTED_TOOL"
+run "$SKILLM" verify --tool workbuddy
+ck "verify known tool rc" "$rc" 0
+
+if command -v git >/dev/null 2>&1; then
+  GITROOT="$ROOT/gitup"
+  mkdir -p "$ROOT/gitplain"
+  git init -q "$GITROOT" 2>/dev/null
+  printf -- '---\nname: gitskill\ndescription: g\n---\n' > "$GITROOT/SKILL.md"
+  ( cd "$GITROOT" && git add -A && git -c user.email=a@b -c user.name=t commit -qm init ) >/dev/null 2>&1
+  run "$SKILLM" plan list
+  before=$(jget "$out" "['data']['count']")
+  run "$SKILLM" skill add "$(cygpath -m "$ROOT/gitplain")" --git --as g1
+  ck "plain folder plan rc" "$rc" 1
+  ckc "plain folder code is E_GIT_SOURCE" "$out" "E_GIT_SOURCE"
+  run "$SKILLM" skill add "$(cygpath -m "$GITROOT")" --git --as g1 --ref no-such-branch
+  ck "wrong ref plan rc" "$rc" 1
+  ckc "wrong ref code is E_GIT_REF_NOT_FOUND" "$out" "E_GIT_REF_NOT_FOUND"
+  run "$SKILLM" plan list
+  ck "rejected git plans were not saved" "$(jget "$out" "['data']['count']")" "$before"
+  run "$SKILLM" skill add "$(cygpath -m "$GITROOT")" --git --as gitskill
+  ck "valid git plan rc" "$rc" 0
+else
+  echo "  skip git not available"
+fi
+
+echo "== 8. web shell parity =="
 if command -v curl >/dev/null 2>&1; then
   ADDR=127.0.0.1:17399
   SKILLM_UI_ADDR="$ADDR" SKILLM_CORE="$SKILLM" "$UI" >"$ROOT/ui.log" 2>&1 &
