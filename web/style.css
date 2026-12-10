@@ -38,7 +38,10 @@ input,select{font:inherit;color:inherit}
 .brand span{font-size:11px;color:var(--ink-3);margin-left:1px}
 .divv{width:1px;height:18px;background:var(--line-2);opacity:.5;flex:none}
 .repochip{display:flex;align-items:center;gap:7px;height:26px;padding:0 9px;border-radius:7px;background:rgba(120,120,128,.10);font-size:11.5px;color:var(--ink-2)}
-.repochip .p{font-family:var(--mono);font-size:11px;color:var(--ink-2)}
+.repochip .p{font-family:var(--mono);font-size:11px;color:var(--ink-2);
+  /* 仓库路径可能很深（C:/Users/xxx/Documents/Notes/skills），不截断会把
+     搜索框和右侧按钮挤出屏幕 */
+  max-width:34ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .repochip .v{font-family:var(--mono);font-size:10.5px;color:var(--ink-3);padding-left:7px;border-left:1px solid var(--line-2)}
 .search{flex:1;max-width:390px;position:relative;display:flex;align-items:center;margin-left:4px}
 .search svg{position:absolute;left:9px;color:var(--ink-3);pointer-events:none}
@@ -73,7 +76,9 @@ input,select{font:inherit;color:inherit}
   padding:11px 12px;margin:0 2px 14px}
 .repocard .n{font-size:12.5px;font-weight:590;display:flex;align-items:center;gap:6px;position:relative;letter-spacing:-.01em}
 .repocard .n i{width:7px;height:7px;border-radius:2.5px;background:var(--accent);display:block;box-shadow:0 0 0 3px var(--accent-soft)}
-.repocard .p{font-family:var(--mono);font-size:10.5px;color:var(--ink-3);margin-top:5px}
+.repocard .p{font-family:var(--mono);font-size:10.5px;color:var(--ink-3);margin-top:5px;word-break:break-all;
+  /* 侧栏只有 ~230px，深路径折行会把卡片撑高，最多两行 */
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .repocard .s{font-size:10.5px;color:var(--ink-3);margin-top:6px;display:flex;gap:9px}
 .repocard .s em{font-style:normal;color:var(--ink-2);font-weight:500}
 .h5{font-size:11px;font-weight:590;letter-spacing:0;color:var(--ink-3);padding:0 10px;margin:16px 0 6px;
@@ -104,18 +109,74 @@ input,select{font:inherit;color:inherit}
 .gchip span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .gchip i,.gchip2 i{width:6px;height:6px;border-radius:50%;flex:none;background:var(--gc,var(--line-2))}
 .gchips{display:flex;flex-wrap:wrap;gap:6px}
-.gsects{display:flex;flex-direction:column;gap:4px}
-.gsect{margin-bottom:16px;border-radius:12px;transition:.16s var(--ease);padding:3px}
-.ghead{display:flex;align-items:center;gap:8px;padding:3px 3px 9px;border-bottom:1px solid var(--line);margin-bottom:12px;cursor:pointer}
-.ghead:hover b{color:var(--accent)}
-.ghead .dot{width:8px;height:8px;border-radius:50%;flex:none}
-.ghead b{font-size:13px;font-weight:590;letter-spacing:-.01em}
-.ghead .gn{font-size:11px;color:var(--ink-3);font-variant-numeric:tabular-nums}
+/* 分组内的空态（.gsect/.ghead 是旧的"一条条 section"布局留下的，
+   现在按分组视图改成了叠卡 + 摊开弹层，那套选择器已无引用，删掉 */
 .gempty{border:1px dashed rgba(0,0,0,.12);border-radius:12px;padding:18px;text-align:center;font-size:11.5px;color:var(--ink-3);background:rgba(255,255,255,.5)}
-body.dragging .gsect{background:rgba(0,113,227,.03);box-shadow:inset 0 0 0 1px rgba(0,113,227,.10)}
-.gsect.drop{background:rgba(0,113,227,.07)!important;box-shadow:inset 0 0 0 1.5px var(--accent)!important}
-.gsect.drop .gempty{border-color:var(--accent);color:var(--accent);background:transparent}
 .nogrp .gchip{display:none}
+
+/* ── 按分组：一叠卡片 ──────────────────────────────────────────────
+   每个分组收成一叠：正面是摘要（成员预览 + 计数），后面两层错开角的
+   卡背暗示「里面还有东西」。点一下整叠摊开成弹层。
+   注意类名统一 dk- 前缀：抽屉里已经有 .dhead/.dfoot，撞名会把布局带歪。 */
+.decks{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,274px),1fr));
+  gap:38px 20px;padding-top:20px;align-items:start}
+.deck{position:relative;display:block;width:100%;padding:0;border:0;background:none;
+  text-align:left;border-radius:18px;cursor:pointer;transition:.24s var(--spring)}
+/* 卡背：比正面窄一档、错开角度和高度，露出的楔形边角才不会被当成阴影 */
+.deck::before,.deck::after{content:"";position:absolute;inset:0;border-radius:18px;
+  background:var(--panel);box-shadow:0 0 0 1px rgba(0,0,0,.10),0 1px 3px rgba(0,0,0,.06);
+  transition:transform .3s var(--spring)}
+.deck::after{z-index:1;transform:translateY(-9px) scale(.972) rotate(-2.4deg)}
+.deck::before{z-index:0;transform:translateY(-18px) scale(.944) rotate(3deg)}
+.deck:hover::after{transform:translateY(-13px) scale(.976) rotate(-3.4deg)}
+.deck:hover::before{transform:translateY(-25px) scale(.948) rotate(4.2deg)}
+.deck:focus-visible{outline:2px solid var(--accent);outline-offset:5px}
+.deck-face{position:relative;z-index:2;border-radius:18px;background:var(--panel);overflow:hidden;
+  padding:14px 15px 11px;box-shadow:0 0 0 .5px rgba(0,0,0,.07),0 2px 6px rgba(0,0,0,.05);
+  transition:transform .26s var(--spring),box-shadow .26s var(--ease)}
+/* 分组色的顶光：从顶部渐隐，压在标题这一带就停，不把整张卡染色 */
+.deck-face::before{content:"";position:absolute;left:0;right:0;top:0;height:66px;
+  background:linear-gradient(180deg,var(--gc,transparent),transparent 92%);opacity:.20;pointer-events:none}
+.deck:hover .deck-face{transform:translateY(3px);box-shadow:0 0 0 .5px rgba(0,0,0,.1),0 14px 30px rgba(0,0,0,.1)}
+.deck:active .deck-face{transform:translateY(4px) scale(.995)}
+.dk-head{position:relative;display:flex;align-items:center;gap:8px;padding-bottom:9px;border-bottom:1px solid var(--line)}
+.dk-head .dot{width:9px;height:9px;border-radius:3px;flex:none}
+.dk-head b{font-size:13.5px;font-weight:600;letter-spacing:-.012em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dk-head .n{margin-left:auto;font-size:10.5px;color:var(--ink-3);font-variant-numeric:tabular-nums;flex:none}
+.dk-peek{position:relative;margin-top:9px;display:flex;flex-direction:column;gap:2px;min-height:74px}
+.dk-peek-empty{justify-content:center}
+.dk-peek-empty span{font-size:11px;color:var(--ink-3)}
+.dk-row{display:flex;align-items:center;gap:8px;min-width:0;padding:2px 0}
+.dk-row i{width:17px;height:17px;border-radius:5px;flex:none;display:flex;align-items:center;justify-content:center;
+  font-size:9px;font-weight:700;font-style:normal;line-height:1}
+.dk-row span{font-size:11.5px;color:var(--ink-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dk-row.more{padding-left:25px;font-size:10.5px;color:var(--ink-3)}
+.dk-foot{position:relative;display:flex;align-items:center;gap:8px;margin-top:10px;padding-top:9px;
+  border-top:1px solid var(--line);font-size:10.5px;color:var(--ink-3)}
+.dk-foot .go{margin-left:auto;display:inline-flex;align-items:center;gap:3px;color:var(--accent);font-weight:500;
+  opacity:0;transform:translateX(-4px);transition:.2s var(--ease)}
+.deck:hover .dk-foot .go{opacity:1;transform:none}
+/* 空分组：没有卡背，正面改成虚线框，仍然可以接住拖拽 */
+.deck.empty::before,.deck.empty::after{display:none}
+.deck.empty .deck-face{background:transparent;border:1.5px dashed var(--line-2);box-shadow:none}
+.deck.empty:hover .deck-face{border-color:var(--accent-line);background:rgba(0,113,227,.03);transform:none;box-shadow:none}
+body.dragging .deck .deck-face{box-shadow:inset 0 0 0 1px var(--accent-line),0 2px 6px rgba(0,0,0,.05)}
+.deck.drop .deck-face{box-shadow:inset 0 0 0 1.5px var(--accent),0 10px 26px rgba(0,113,227,.16)!important;
+  border-color:var(--accent)!important;background:rgba(0,113,227,.05)!important}
+
+/* 摊开的分组弹层：比通用 .sheet 宽一档（.mask .sheet 的宽度优先级更高，要一起写） */
+.mask .sheet.deck-sheet{width:min(780px,calc(100vw - 40px))}
+.deck-sheet .sh b{display:flex;align-items:center;gap:9px;font-size:16px}
+.deck-sheet .sh .gdot{width:10px;height:10px;border-radius:3px;flex:none}
+.dsum{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px;
+  font-size:11.5px;color:var(--ink-3)}
+.dsum .st{font-variant-numeric:tabular-nums}
+.dsum .sep2{width:3px;height:3px;border-radius:50%;background:var(--line-2)}
+.dsum .lbl{margin-left:auto}
+.dcards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,222px),1fr));gap:12px}
+.dcards .card{min-height:152px;padding:14px 15px 12px;animation:dcIn .24s var(--ease) backwards}
+.dcards .card .cdesc{-webkit-line-clamp:2;display:-webkit-box;-webkit-box-orient:vertical;overflow:hidden}
+@keyframes dcIn{from{opacity:0;transform:translateY(7px) scale(.985)}to{opacity:1;transform:none}}
 .gchip2{display:inline-flex;align-items:center;gap:5px;height:26px;padding:0 9px;border-radius:7px;background:rgba(120,120,128,.10);
   font-size:11.5px;color:var(--ink);transition:.14s var(--ease)}
 .gchip2:hover{background:rgba(120,120,128,.17)}
@@ -178,6 +239,36 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:none;box-s
 .notice>span{flex:1;min-width:0}
 .notice .r{margin-left:auto;display:flex;gap:7px}
 .notice .btn{background:rgba(255,255,255,.7);box-shadow:0 0 0 .5px rgba(0,0,0,.08)}
+
+/* ── 首次启动：仓库还没建 ────────────────────────────────────────────
+   这时列表读不出来，页面给「从哪开始」而不是一个空列表。整块居中，
+   像一张卡片立在空桌上；步骤用序号而不是图标，读起来比图标快。 */
+.onboard{min-height:calc(100% - 8px);display:flex;align-items:center;justify-content:center;padding:12px 0 40px}
+.ob-card{width:min(456px,100%);background:var(--panel);border-radius:16px;padding:26px 28px 22px;
+  box-shadow:0 0 0 .5px rgba(0,0,0,.06),0 2px 8px rgba(0,0,0,.05),0 18px 44px rgba(0,0,0,.06);text-align:left}
+.ob-mark{width:52px;height:52px;border-radius:14px;display:flex;align-items:center;justify-content:center;
+  background:var(--soft);color:var(--ink);margin-bottom:16px}
+.ob-card h2{margin:0 0 8px;font-size:19px;font-weight:640;letter-spacing:-.02em}
+.ob-lead{margin:0 0 18px;font-size:12.5px;line-height:1.62;color:var(--ink-2)}
+.ob-steps{list-style:none;margin:0 0 20px;padding:0;counter-reset:ob;display:flex;flex-direction:column;gap:11px}
+/* flex 而不是 grid：::before 是第一个 flex 项，b 和 span 若各自成列，
+   span 会被挤成一条竖排的字。这里让 b 不缩、span 占剩余宽度自然折行。 */
+.ob-steps li{counter-increment:ob;display:flex;gap:9px;align-items:baseline;font-size:12px}
+.ob-steps li::before{content:counter(ob);flex:none;width:19px;height:19px;border-radius:50%;background:var(--soft);
+  color:var(--ink-3);font-size:10.5px;font-weight:600;display:flex;align-items:center;justify-content:center;
+  font-variant-numeric:tabular-nums;align-self:flex-start;margin-top:1px}
+.ob-steps b{flex:none;font-weight:600;letter-spacing:-.01em}
+.ob-steps span{flex:1;min-width:0;color:var(--ink-3)}
+.ob-actions{display:flex;gap:9px;flex-wrap:wrap}
+.ob-cmd{margin-top:16px;padding-top:14px;border-top:1px solid var(--line);font-size:11px;color:var(--ink-3)}
+.ob-cmd code{font-family:var(--mono);font-size:10.5px;color:var(--ink-2);background:var(--soft);
+  padding:2px 6px;border-radius:5px;margin-left:4px}
+
+/* 侧栏在没有仓库时的说明块 */
+.sidehint{padding:0 10px}
+.sidehint p{margin:0 0 10px;font-size:11px;line-height:1.6;color:var(--ink-3)}
+.repocard.nb .n i{background:var(--warn);box-shadow:0 0 0 3px var(--warn-soft)}
+.repochip .p.warn{color:var(--warn)}
 
 .tbar{display:flex;align-items:center;gap:10px;margin-bottom:14px}
 .tbar .cnt{font-size:12px;color:var(--ink-3)}
@@ -495,6 +586,13 @@ button.sw.on{box-shadow:0 0 0 2px var(--accent)}
 :root[data-theme=dark] .swatch.on{box-shadow:0 0 0 2px #232326,0 0 0 3.5px rgba(255,255,255,.25)}
 :root[data-theme=dark] button.sw{border-color:#232326;box-shadow:0 0 0 .5px rgba(255,255,255,.25)}
 :root[data-theme=dark] .stale,:root[data-theme=dark] .flag{color:var(--warn-ink)}
+/* 深色下卡叠的边靠白描边区分，纯黑阴影会糊成一片 */
+:root[data-theme=dark] .deck::before,:root[data-theme=dark] .deck::after{
+  box-shadow:0 0 0 .5px rgba(255,255,255,.07)}
+:root[data-theme=dark] .deck-face{box-shadow:0 0 0 .5px rgba(255,255,255,.09),0 2px 6px rgba(0,0,0,.32)}
+:root[data-theme=dark] .deck:hover .deck-face{box-shadow:0 0 0 .5px rgba(255,255,255,.14),0 14px 30px rgba(0,0,0,.45)}
+:root[data-theme=dark] .deck-face::before{opacity:.14}
+:root[data-theme=dark] .deck.empty .deck-face{background:transparent;box-shadow:none;border-color:rgba(255,255,255,.20)}
 
 /* ── 通用小文本/键值行 ─────────────────────────────────────────────
    原来 .ti 只写在 .chead 作用域下、.kv2 只写在 .sfoot 作用域下，

@@ -16,7 +16,7 @@ const UNGROUPED='未分组';
 const PALETTE=['#007AFF','#AF52DE','#30B0C7','#34C759','#FF9500','#FF2D55','#5856D6','#A2845E'];
 
 const state={page:'library',view:'grid',sort:'recent',sel:null,tab:'over',q:'',grp:null,flag:null,impMode:'copy',
-  modal:null,plan:null,scan:null,busy:false,repo:null,drawer:false,cp:null,upstream:null,progress:null,selected:new Set(),selectMode:false,adapterDir:'',discover:null,catalog:[],hidden:[]};
+  modal:null,plan:null,scan:null,busy:false,repo:null,drawer:false,cp:null,upstream:null,progress:null,selected:new Set(),selectMode:false,adapterDir:'',discover:null,catalog:[],hidden:[],deck:null};
 let DATA=[],GROUPS=[],TOOLS=[],CPS=[],REPORT={verify:{entries:[],ok:0,bad:0}};
 
 async function api(argv){
@@ -38,7 +38,9 @@ async function api(argv){
   }
   if(!j) throw new Error('empty result from core');
   if(Array.isArray(j.events)) j.events.forEach(onCoreEvent);
-  if(!j.ok) throw new Error(j.error?.msg||'command failed');
+  // 错误码要跟着 Error 一起抛出来：E_REPO_MISSING 和「网络抖动」在界面上
+  // 该给完全不同的出口，只看 msg 字符串判断会随文案改动而失效。
+  if(!j.ok){const err=new Error(j.error?.msg||'command failed');err.code=j.error?.code;throw err;}
   return j;
 }
 function onCoreEvent(ev){
@@ -59,6 +61,9 @@ function paintProgress(){
     <div class="pgbar"><i style="width:${pct}%"></i></div>
     <div class="pglog">${p.lines.slice(-5).map(x=>'· '+esc(x)).join('<br>')||'等待 core 返回事件…'}</div>`;
 }
+// run 的失败原因留一份：调用方（比如初始化弹窗）要把错留在原地看，
+// 而不是只飘一条两秒就消失的 toast。
+let lastError='';
 async function run(argv,msg){
   if(state.busy){toast('还有操作正在执行，请稍候',true);return null;}
   state.busy=true;
@@ -67,7 +72,7 @@ async function run(argv,msg){
     if(msg)toast(msg);
     await load();
     return j;
-  }catch(e){toast('错误：'+e.message,true);console.error(e);return null;}
+  }catch(e){lastError=e.message;toast('错误：'+e.message,true);console.error(e);return null;}
   finally{state.busy=false;}
 }
 
@@ -75,7 +80,7 @@ async function run(argv,msg){
 // blank the whole page — the UI needs the result so it can offer a fix.
 async function safeApi(argv){
   try{return await api(argv);}
-  catch(e){return {ok:false,data:{},error:{msg:e.message}};}
+  catch(e){return {ok:false,data:{},error:{msg:e.message,code:e.code}};}
 }
 
 function fmt(t){if(!t)return '—';const d=new Date(t);return isNaN(d)?String(t):`${d.getMonth()+1}/${d.getDate()}`;}
@@ -88,8 +93,13 @@ async function load(){
     safeApi(['tool','adapter','list'])
   ]);
   state.repo=info.ok?info.data:null;
+  // 仓库没初始化时 core 报 E_REPO_MISSING，doctor / skill list 会连带全部失败。
+  // 这不是「出错」，是「还没开始」：界面要给引导，而不是让用户看空白。
+  state.repoMissing=!info.ok&&info.error?.code==='E_REPO_MISSING';
+  state.repoError=info.ok?'':(info.error?.msg||'');
   state.adapterDir=ad.data.dir||'';
-  const top=$('#topRepo');if(top)top.textContent=state.repo.path||'未初始化';
+  const top=$('#topRepo');
+  if(top){top.textContent=state.repo?.path||'未初始化';top.classList.toggle('warn',state.repoMissing);}
   DATA=(sk.data.skills||[]).map(s=>({
     id:s.id,title:s.id,desc:s.description||'（这个 skill 还没有 description）',
     grp:s.group,tags:s.tags||[],enabled:s.enabled,source:s.source,from:s.from,
@@ -97,7 +107,10 @@ async function load(){
     ver:'',bad:null,upstream:null,fresh:false
   }));
   GROUPS=gr.data.groups||[];
-  REPORT=doc.data;
+  // doctor 失败时 doc.data 是 {}，直接赋值会让 `REPORT.verify.entries` 抛
+  // TypeError，render() 整个不执行 —— 表现就是整页空白（侧栏也空）。
+  // 这里给出形状完整的默认值，任何一路失败都不该拖垮渲染。
+  REPORT=Object.assign({verify:{entries:[],ok:0,bad:0}},doc.data||{});
   CPS=cp.data.items||[];
   TOOLS=(to.data.tools||[]).map(t=>({
     id:t.id,name:t.name,skillsDir:t.skillsDir,status:t.status,inUse:t.inUse,method:t.method,
@@ -105,7 +118,7 @@ async function load(){
     marker:t.marker||'SKILL.md',manifest:t.manifest||'SKILL.md',
     candidates:t.candidates||[],error:t.error||'',
     bindings:t.bindings||0,
-    linked:(REPORT.verify.entries||[]).some(e=>e.tool===t.id),
+    linked:((REPORT.verify&&REPORT.verify.entries)||[]).some(e=>e.tool===t.id),
     health:t.status==='detected'?'ok':'unsupported'
   }));
   state.hidden=to.data.hidden||[];
@@ -150,6 +163,7 @@ function filtered(){
 
 /* ---------------- 渲染 ---------------- */
 function renderSide(){
+  if(state.repoMissing)return renderSideEmpty();
   const on=DATA.filter(s=>s.enabled).length,off=DATA.length-on;
   const ungrouped=DATA.filter(s=>!s.grp).length;
   const repo=state.repo||{};
@@ -159,7 +173,7 @@ function renderSide(){
   $('#side').innerHTML=`
     <div class="repocard">
       <div class="n"><i></i>我的 skill 仓库</div>
-      <div class="p">${esc(repo.path||'未初始化')}</div>
+      <div class="p" title="${esc(repo.path||'')}">${esc(repo.path||'未初始化')}</div>
       <div class="s"><em>${DATA.length} 个</em><span>${((repo.bytes||0)/1024).toFixed(0)} KB</span><span>${repo.git?'git 已跟踪':'本地目录'}</span></div>
     </div>
     <div class="h5">仓库</div>
@@ -197,9 +211,31 @@ function renderSide(){
     </div>`;
 }
 
-function cardHTML(s){
-  const t=tint(s.id),off=!s.enabled,pick=state.selectMode?` data-pick="${esc(s.id)}"`:` data-skill="${esc(s.id)}" draggable="true" title="拖动可放入左侧分组"`;
-  return `<button class="card ${state.sel===s.id?'sel':''} ${off?'off':''} ${state.selected.has(s.id)?'picked':''}" ${pick}>${state.selectMode?`<span class="pickbox">${state.selected.has(s.id)?'✓':''}</span>`:''}
+/* 仓库还没建时的侧栏。这里不列一堆 0 分的导航（点了也没内容），
+   只留两个事实：还没有仓库、以及建它的入口。 */
+function renderSideEmpty(){
+  $('#side').innerHTML=`
+    <div class="repocard nb">
+      <div class="n"><i></i>我的 skill 仓库</div>
+      <div class="p">还没有仓库</div>
+      <div class="s"><em>0 个 skill</em><span>未挂载</span></div>
+    </div>
+    <div class="h5">仓库</div>
+    <div class="sidehint">
+      <p>仓库是 skill 的唯一副本。建好之后，工具目录里只放指回来的链接，内容永远只有这一份。</p>
+      <button class="btn sm pri" style="width:100%;justify-content:center" data-act="initrepo">初始化仓库</button>
+    </div>`;
+}
+
+function cardHTML(s,o){
+  o=o||{};
+  const t=tint(s.id),off=!s.enabled;
+  // 弹层里的卡片不放 drag / title：遮罩挡住了侧栏分组，拖拽无处可放
+  const pick=state.selectMode?` data-pick="${esc(s.id)}"`
+    :o.nodrag?` data-skill="${esc(s.id)}"`
+    :` data-skill="${esc(s.id)}" draggable="true" title="拖动可放入左侧分组"`;
+  // o.delay 只在「摊开的分组弹层」里传：卡片错开 20ms 落位，像把整叠一张张掀开
+  return `<button class="card ${state.sel===s.id?'sel':''} ${off?'off':''} ${state.selected.has(s.id)?'picked':''}" ${o.delay!=null?`style="animation-delay:${o.delay}ms"`:''} ${pick}>${state.selectMode?`<span class="pickbox">${state.selected.has(s.id)?'✓':''}</span>`:''}
     <div class="chead"><div class="tile" style="background:${t.bg};color:${t.fg}">${s.id[0].toUpperCase()}</div>
       <div class="tt"><div class="nm">${esc(s.id)}</div></div></div>
     <p class="cdesc">${esc(s.desc)}</p>
@@ -216,6 +252,34 @@ function rowHTML(s){
     <span class="nm">${esc(s.id)}</span><span class="ds">${esc(s.desc)}</span>
     <span class="tg"><span class="gchip" style="--gc:${grpColor(s.grp)}"><i></i><span>${s.grp?esc(s.grp):UNGROUPED}</span></span>${s.tags.slice(0,1).map(x=>`<span class="tag">${esc(x)}</span>`).join('')}</span>
     <span class="mini">${s.enabled?'启用中':'已停用'}</span><span class="tm">${esc(s.upd)}</span></button>`;
+}
+
+/* 首次启动的主区：仓库不存在时，用户该看到「从哪开始」，而不是一个空列表。
+   初始化走的是已有那条 repo 弹窗（data-act=initrepo），这里只负责把人送到门口。 */
+function viewOnboarding(){
+  return `<div class="onboard">
+    <div class="ob-card">
+      <div class="ob-mark">
+        <svg viewBox="0 0 100 100" width="34" height="34" aria-hidden="true">
+          <rect x="12.6" y="26.03" width="20" height="54" rx="1.5" fill="currentColor"/>
+          <rect x="37.6" y="18.03" width="12" height="62" rx="1.5" fill="currentColor"/>
+          <rect x="57.6" y="22.03" width="16" height="58" rx="1.5" fill="#E23D1B" transform="rotate(14 65.6 80.03)"/>
+        </svg>
+      </div>
+      <h2>先建一个仓库</h2>
+      <p class="ob-lead">仓库是 skill 的唯一副本：内容只存一份，工具目录用链接指回来。改一次，所有工具同时读到。</p>
+      <ol class="ob-steps">
+        <li><b>选个目录</b><span>空目录就行，也可以指向已经有 skill 的目录——不会清空里面的内容</span></li>
+        <li><b>接入工具</b><span>建好仓库后选要接入的工具，skillm 会在它的目录里建链接</span></li>
+        <li><b>放进 skill</b><span>从现有目录复制进来，或者直接新建一个</span></li>
+      </ol>
+      <div class="ob-actions">
+        <button class="btn pri" data-act="initrepo">选择目录并初始化</button>
+        <button class="btn" data-act="refresh">重新检测</button>
+      </div>
+      <div class="ob-cmd">命令行等价操作 <code>skillm repo init --path D:/skills</code></div>
+    </div>
+  </div>`;
 }
 
 function viewLibrary(){
@@ -244,7 +308,7 @@ function viewLibrary(){
       </div></div></div>
   ${list.length===0?`<div class="empty">没有匹配的 skill。换个关键词，或 <button class="btn sm" data-act="newskill">新建一个</button></div>`
     :state.view==='grid'?`<div class="grid">${list.map(cardHTML).join('')}</div>`
-    :state.view==='group'?groupSections(list)
+    :state.view==='group'?(state.grp?groupContent(list):groupDecks(list))
     :`<div class="rows"><div class="rowhead"><span></span><span>名称</span><span>说明</span><span>分组 · 标签</span><span>状态</span><span>加入</span></div>${list.map(rowHTML).join('')}</div>`}
   ${state.selectMode?`<div class="batchbar"><b>${state.selected.size} 个已选</b>
     <button class="btn sm" data-act="batchdo" data-op="bind">批量接入</button>
@@ -252,16 +316,38 @@ function viewLibrary(){
     <button class="btn sm" data-act="batchdo" data-op="remove">移出仓库</button>
     <span class="spacer"></span><button class="btn sm ghost" data-act="batchend">退出选择</button></div>`:''}`;
 }
-function groupSections(list){
+/* 按分组：每个分组收成一叠卡片，正面是摘要；点开摊成弹层看成员。
+   侧栏点进某个分组时（state.grp 有值）直接摊开这一组的内容，不再给一叠。 */
+function groupDecks(list){
   const secs=[...GROUPS.map(g=>({name:g.name,color:safeColor(g.color),items:list.filter(s=>s.grp===g.name)})),
     {name:UNGROUPED,color:null,items:list.filter(s=>!s.grp)}]
-    .filter(sec=>sec.name!==UNGROUPED||sec.items.length)
-    .filter(sec=>!state.grp||sec.name===state.grp);
-  return `<div class="gsects">${secs.map(sec=>`<section class="gsect" data-dropgrp="${esc(sec.name)}">
-    <div class="ghead" data-grp="${esc(sec.name)}"><span class="dot" style="background:${sec.color||'transparent'};${sec.color?'':'border:1px dashed var(--line-2)'}"></span>
-      <b>${esc(sec.name)}</b><span class="gn">${sec.items.length}</span></div>
-    ${sec.items.length?`<div class="grid nogrp">${sec.items.map(cardHTML).join('')}</div>`:`<div class="gempty">这个分组还是空的，把卡片拖到这里</div>`}
-    </section>`).join('')}</div>`;
+    .filter(sec=>sec.name!==UNGROUPED||sec.items.length);
+  return `<div class="decks">${secs.map(deckHTML).join('')}</div>`;
+}
+function deckHTML(sec){
+  const items=sec.items,n=items.length,on=items.filter(s=>s.enabled).length;
+  const recent=items.map(s=>String(s.addedAt||'')).sort().pop()||'';
+  const peek=items.slice(0,3).map(s=>{const t=tint(s.id);
+    return `<div class="dk-row"><i style="background:${t.bg};color:${t.fg}">${esc(s.id[0].toUpperCase())}</i><span>${esc(s.id)}</span></div>`;
+  }).join('');
+  const rest=n-3;
+  const dot=sec.color?`background:${sec.color}`:'background:transparent;border:1px dashed var(--line-2)';
+  // data-dropgrp 让整叠本身也是投放目标：拖进来的 skill 直接落进这个分组
+  return `<button class="deck ${n?'':'empty'}" data-deck="${esc(sec.name)}" data-dropgrp="${esc(sec.name)}"
+      style="--gc:${sec.color||'transparent'}" title="${n?`打开「${esc(sec.name)}」，看这 ${n} 个 skill`:`「${esc(sec.name)}」还是空的`}">
+    <div class="deck-face">
+      <div class="dk-head"><span class="dot" style="${dot}"></span><b>${esc(sec.name)}</b><span class="n">${n}</span></div>
+      ${n?`<div class="dk-peek">${peek}${rest>0?`<div class="dk-row more">还有 ${rest} 个</div>`:''}</div>`
+        :`<div class="dk-peek dk-peek-empty"><span>把 skill 拖到这叠上即可归类</span></div>`}
+      <div class="dk-foot"><span>${n?`启用 ${on}<span style="opacity:.6"> / ${n}</span>`:'空分组'}</span>
+        <span>${recent?`最近 ${esc(fmt(recent))}`:''}</span>
+        <span class="go">摊开<svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 3l5 5-5 5"/></svg></span></div>
+    </div></button>`;
+}
+function groupContent(list){
+  const name=state.grp;
+  return list.length?`<div class="grid" data-dropgrp="${esc(name)}">${list.map(s=>cardHTML(s)).join('')}</div>`
+    :`<div class="gempty" data-dropgrp="${esc(name)}">这个分组还是空的，把卡片拖到这里</div>`;
 }
 
 function viewTools(){
@@ -444,6 +530,31 @@ async function viewDrawer(){
     <div class="dbody">${body}</div>`;
 }
 
+/* 摊开的分组：把一叠卡片铺成网格。成员卡沿用仓库里那张 card，
+   点成员会关掉弹层、直接开右侧抽屉（改分组 / 看文件都在抽屉里）。 */
+function viewDeckSheet(){
+  const name=state.deck;
+  const items=DATA.filter(s=>name===UNGROUPED?!s.grp:s.grp===name)
+    .sort((a,b)=>String(b.addedAt).localeCompare(String(a.addedAt)));
+  const color=name===UNGROUPED?null:grpColor(name);
+  const on=items.filter(s=>s.enabled).length;
+  const recent=items.map(s=>String(s.addedAt||'')).sort().pop()||'';
+  const dot=color?`background:${color}`:'background:transparent;box-shadow:inset 0 0 0 1.5px var(--line-2)';
+  return `<div class="sheet deck-sheet"><div class="sh">
+      <b><span class="gdot" style="${dot}"></span>${esc(name)}</b>
+      <button data-act="closedeck" title="关闭">×</button></div>
+    <div class="sb">
+      <div class="dsum"><span class="st">${items.length} 个 skill</span><span class="sep2"></span>
+        <span class="st">启用 ${on}</span><span class="sep2"></span><span class="st">停用 ${items.length-on}</span>
+        <span class="lbl">${recent?`最近加入 ${esc(fmt(recent))}`:''}</span></div>
+      ${items.length?`<div class="dcards nogrp">${items.map((s,i)=>cardHTML(s,{delay:i*20,nodrag:true})).join('')}</div>`
+        :`<div class="empty">这个分组还是空的。到「卡片」视图把 skill 拖到左侧分组，或直接拖到这叠上。</div>`}
+    </div>
+    <div class="sf">
+      ${name===UNGROUPED?'':`<button class="btn" style="margin-right:auto" data-act="editdeck">编辑分组</button>`}
+      ${items.length?`<button class="btn" data-act="deckonly">只看这组</button>`:''}
+      <button class="btn pri" data-act="closedeck">关闭</button></div></div>`;
+}
 function viewToolModal(m){
   const editing=m.mode==='edit';
   return `<div class="sheet"><div class="sh"><b>${editing?'修正工具':'添加工具'}</b><button data-act="closemodal">×</button></div>
@@ -519,6 +630,7 @@ function viewModal(){
       <div class="sf"><button class="btn" data-act="cancelplan">${state.progress?.done?'关闭':'取消'}</button>
         ${state.progress?.done?'':`<button class="btn pri" data-act="confirmplan">确认执行</button>`}</div></div>`;
   }
+  if(state.deck)return viewDeckSheet();
   const m=state.modal;if(!m)return '';
   if(m.kind==='repo')return `<div class="sheet"><div class="sh"><b>初始化仓库</b><button data-act="closemodal">×</button></div>
     <div class="sb"><div class="ti">仓库是 skill 的唯一副本，工具目录只放链接。已有内容不会被清空。</div>
@@ -563,7 +675,11 @@ function alertBars(){
 function render(){
   const map={library:viewLibrary,tools:viewTools,import:viewImport,doctor:viewDoctor,history:viewHistory};
   renderSide();
-  ($('#main')).innerHTML=alertBars()+(map[state.page]||viewLibrary)();
+  // 没仓库时，库页整页换成引导；其余页（工具/体检）仍能看，保留自救条。
+  const body=state.repoMissing&&state.page==='library'
+    ? viewOnboarding()
+    : alertBars()+(map[state.page]||viewLibrary)();
+  $('#main').innerHTML=body;
   syncDrawer();
   $('#modal').innerHTML=renderModalShell();
   const inp=$('#q');if(inp&&document.activeElement!==inp)inp.value=state.q;
@@ -639,8 +755,11 @@ async function confirmPlan(){
 
 /* ---------------- 事件 ---------------- */
 document.addEventListener('click',async e=>{
-  const el=e.target.closest('[data-page],[data-flag],[data-grp],[data-skill],[data-view],[data-act],[data-setgrp],[data-tab],[data-clear],[data-gmenu],[data-swatch],[data-cp],[data-pick],[data-filltool]');
+  // 点弹层外的暗区关掉摊开的分组（别的弹层是流程性的，不随手关）
+  if(e.target.classList.contains('mask')&&state.deck){state.deck=null;render();return;}
+  const el=e.target.closest('[data-page],[data-flag],[data-grp],[data-skill],[data-view],[data-act],[data-setgrp],[data-tab],[data-clear],[data-gmenu],[data-swatch],[data-cp],[data-pick],[data-filltool],[data-deck]');
   if(!el)return;
+  if(el.dataset.deck){state.deck=el.dataset.deck;state.sel=null;render();return;}
   if(el.dataset.pick){
     const id=el.dataset.pick;
     if(state.selected.has(id))state.selected.delete(id);else state.selected.add(id);
@@ -674,8 +793,8 @@ document.addEventListener('click',async e=>{
     // 反向同理：进入某个分组时清掉启用状态筛选，否则会出现「空分组」的假象。
     state.grp=el.dataset.grp;state.flag=null;state.page='library';render();return;
   }
-  if(el.dataset.skill&&!el.dataset.act){state.sel=el.dataset.skill;state.tab='over';render();return;}
-  if(el.dataset.page){state.page=el.dataset.page;state.sel=null;state.modal=null;render();return;}
+  if(el.dataset.skill&&!el.dataset.act){state.sel=el.dataset.skill;state.tab='over';state.deck=null;render();return;}
+  if(el.dataset.page){state.page=el.dataset.page;state.sel=null;state.modal=null;state.deck=null;render();return;}
   if(el.dataset.cp){
     try{state.cp=(await api(['checkpoint','diff',el.dataset.cp])).data;render();}
     catch(e){toast('读取差异失败：'+e.message,true);}return;
@@ -705,6 +824,15 @@ document.addEventListener('click',async e=>{
       if(!p){state.modal.err='请填写仓库目录';render();return;}
       const j=await run(['repo','init','--path',p],'仓库已初始化');
       if(j){state.modal=null;render();}
+      // 失败时把原因留在弹窗里：错误多半是「这个目录不可写」，用户需要
+      // 看着这条消息就地改路径，而不是去回想刚才那条 toast 说了什么。
+      else if(state.modal){
+        // core 抛的是 OS 原文（"mkdir Z:\...: Access is denied."），去掉尾部的
+        // 句号再接中文，否则会出现「denied.。」这种双句号。
+        const raw=(lastError||'').replace(/[.。\s]+$/,'');
+        state.modal={...state.modal,err:`初始化失败：${raw||'目录不可写或不可达'}。换一个已存在、可写的目录再试。`};
+        render();
+      }
       break;
     }
     case 'recoverplan':
@@ -712,6 +840,16 @@ document.addEventListener('click',async e=>{
     case 'recoverkeep':
       await run(['recover','keep',el.dataset.txn],'已保留当前磁盘状态');break;
     case 'closedrawer':state.sel=null;render();break;
+    case 'closedeck':state.deck=null;render();break;
+    case 'editdeck':{
+      const n=state.deck,g=GROUPS.find(x=>x.name===n);
+      if(!g){toast('「未分组」不是自定义分组，不能改名',true);return;}
+      state.deck=null;
+      state.modal={mode:'edit',name:n,color:g.color||'#007AFF',draft:n,count:DATA.filter(s=>s.grp===n).length,err:''};
+      render();break;
+    }
+    case 'deckonly':
+      state.grp=state.deck;state.deck=null;state.flag=null;state.view='group';render();break;
     case 'closemodal':state.modal=null;render();break;
     case 'cancelplan':{
       const id=state.plan?.planId;
@@ -863,7 +1001,7 @@ document.addEventListener('keydown',e=>{
   if(e.key==='/'&&!['INPUT','TEXTAREA'].includes(document.activeElement.tagName)){
     e.preventDefault();$('#q')?.focus();
   }
-  if(e.key==='Escape'){state.modal=null;state.plan=null;state.sel=null;state.discover=null;render();}
+  if(e.key==='Escape'){state.modal=null;state.plan=null;state.sel=null;state.discover=null;state.deck=null;render();}
 });
 
 /* 拖拽归类 */
@@ -886,6 +1024,7 @@ if(_qs.get('q'))state.q=_qs.get('q');
 if(_qs.get('page'))state.page=_qs.get('page');
 if(_qs.get('grp'))state.grp=_qs.get('grp');
 if(_qs.get('view'))state.view=_qs.get('view');
+if(_qs.get('deck'))state.deck=_qs.get('deck');
 
 /* 主题按钮只有一个：图标和 title 跟着当前主题走（浅色显示月亮，深色显示太阳）。 */
 function syncThemeUI(){
