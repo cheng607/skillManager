@@ -346,6 +346,11 @@ func batchApply(e *engine.Engine, c call) (any, string, []model.Warning, error) 
 
 // ---- 核对 ----
 
+func effective(e *engine.Engine, c call) (any, string, []model.Warning, error) {
+	res, err := e.Effective(c.flag("--tool"))
+	return res, "", nil, err
+}
+
 func verify(e *engine.Engine, c call) (any, string, []model.Warning, error) {
 	res, err := e.Verify(c.flag("--tool"))
 	return res, "", nil, err

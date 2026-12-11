@@ -311,6 +311,20 @@ var registry = []command{
 		run:      batchApply,
 	},
 	{
+		path: []string{"effective"},
+		syn:  "skillm effective [--tool <tool>]",
+		text: `列出每个工具此刻真正会加载什么。目录里有、链接还通、SKILL.md 能解析的才算生效；
+断链、缺 SKILL.md、frontmatter 不合法归为「读不到」；不是仓库内容的目录或链接归为
+「外部条目」——会加载，但 skillm 不管它。
+
+notLoaded 回答另一半问题：仓库里启用着、但这个工具读不到的是什么，以及账本说已接入、
+工具目录里却找不到的投影。
+
+只读，不要求仓库已初始化。适配器没有优先级模型，所以本视图不猜「同名谁遮蔽谁」：
+只扫描适配器声明的那一个生效目录，其余候选目录列在 dirs 里并注明「未扫描」。`,
+		run: effective,
+	},
+	{
 		path: []string{"verify"},
 		syn:  "skillm verify [--tool <tool>]",
 		text: `逐条核对账本：链接是否存在、指向是否正确、内容指纹是否一致。只读，不要求仓库已初始化；

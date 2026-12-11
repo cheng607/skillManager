@@ -25,6 +25,7 @@ const rootUsage = `skillm — 一份内容，多个工具共用
   bind        plan|apply                      把 skill 接到工具的目录
   unbind      plan|apply
   batch       plan|apply                      批量接入/断开/移除
+  effective   [--tool T]                      生效视图：工具此刻会加载什么、为什么没加载
   verify      [--tool T]                      校验账本与磁盘
   doctor                                      体检：漂移、孤儿、外部条目、frontmatter
   checkpoint  list|show|diff|restore|apply

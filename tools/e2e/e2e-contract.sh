@@ -203,6 +203,38 @@ else
   echo "  skip curl not available"
 fi
 
+echo "== 9. effective =="
+run "$SKILLM" effective --tool workbudy
+ck "effective unknown tool rc" "$rc" 1
+ckc "effective unknown tool code" "$out" "E_UNSUPPORTED_TOOL"
+# 一个自定义适配器 + 两个目录：readable 但是外部的、缺 SKILL.md 的。
+# 断言只看三类计数，不断言 notLoaded 的条数——那取决于这台机器上仓库里有多少 skill。
+TDIR="$ROOT/toolskills"
+mkdir -p "$TDIR/foreign" "$TDIR/half"
+printf -- '---\nname: foreign\ndescription: f\n---\n' > "$TDIR/foreign/SKILL.md"
+cat > "$ROOT/e2etool.json" <<EOF
+{"id":"e2etool","name":"E2E tool","version":1,
+ "detect":{"dirs":["$(cygpath -m "$TDIR")"]},
+ "link":{"preferred":"junction"},
+ "skill":{"manifest":"SKILL.md","frontmatter":{"required":["name","description"],"nameMustMatchDir":true}},
+ "disable":{"mode":"unlink"}}
+EOF
+run "$SKILLM" tool adapter save --file "$ROOT/e2etool.json"
+ck "save ad hoc adapter rc" "$rc" 0
+run "$SKILLM" effective --tool e2etool
+ck "effective rc" "$rc" 0
+ck "effective repoReady" "$(jget "$out" "['data']['repoReady']")" "True"
+ck "effective foreign" "$(jget "$out" "['data']['tools'][0]['counts']['foreign']")" "1"
+ck "effective broken" "$(jget "$out" "['data']['tools'][0]['counts']['broken']")" "1"
+ckc "broken reason names the manifest" "$out" "SKILL.md"
+run "$SKILLM" bind plan --skill deck --tool e2etool --yes
+ck "bind to ad hoc adapter rc" "$rc" 0
+run "$SKILLM" effective --tool e2etool
+ck "effective after bind" "$(jget "$out" "['data']['tools'][0]['counts']['effective']")" "1"
+ck "visible after bind" "$(jget "$out" "['data']['tools'][0]['counts']['visible']")" "3"
+run "$SKILLM" unbind plan --skill deck --tool e2etool --yes
+ck "unbind from ad hoc adapter rc" "$rc" 0
+
 echo
 echo "passed: $pass  failed: $fail"
 cd /d/project/skillManager 2>/dev/null || cd /

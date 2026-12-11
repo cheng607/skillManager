@@ -50,6 +50,8 @@ skillm bind plan --skill S --tool T
 skillm bind apply --plan <id>
 skillm unbind plan --skill S --tool T
 skillm unbind apply --plan <id>
+skillm effective [--tool T]
+#   生效视图：工具目录里有什么、能不能读、哪些没接入；只读，不要求仓库已初始化
 skillm verify [--tool T]
 #   工具名拼错会直接报 E_UNSUPPORTED_TOOL（exit 1），不会返回「0 条链接，一切正常」
 #   只读对账，不要求仓库已初始化；空核对范围靠 repoReady/notice 说明原因（见下节）
@@ -90,6 +92,38 @@ skillm skill list --group 文档 --state on --q pdf
 | 3 | 需要人工干预：磁盘/账本/计划不一致，原样重试无用 | `E_PLAN_STALE`、`E_RECOVERY_PENDING`、`E_PRECHECK_FAILED`、`E_VERIFY_FAILED`、`*_DRIFT`、`*_OCCUPIED`、`E_LOCKED` |
 
 上面只列典型值。完整清单（每个码的含义、处置与退出码）用 `skillm help codes` 查，它与 [技术方案.md §8](技术方案.md#8-错误码) 同源于 `internal/codes`。
+
+## effective：工具此刻会加载什么
+
+`effective` 只做一件事：把「工具目录里现在有什么」翻译成「它会不会被加载、为什么」。界面上的「生效视图」就是它。
+
+每个条目只有三种状态：
+
+| 状态 | 判定 | 含义 |
+|---|---|---|
+| `effective` | 链接能解析到存在的目标；或真实目录里有 `SKILL.md`，且 frontmatter 过得了适配器的规则 | 工具会加载。`managed:true` 表示内容来自仓库，`false` 表示是外部条目或未纳管的链接 |
+| `broken` | 断链、缺 `SKILL.md`、frontmatter 解析失败或缺必填字段 | 目录里有它，工具读不到 |
+| `foreign` | 能读，但不是仓库的投影（外部目录、指向仓库之外的链接） | 会加载，但 skillm 不管它 |
+
+`notLoaded` 回答另一半问题：账本说已接入、工具目录里却找不到的投影（链接被外部删了），以及仓库里启用着、但从没接入这个工具的 skill。**停用的 skill 不算缺口**——没有链接正是停用的结果。
+
+三条硬约定：
+
+1. **只读，不要求仓库已初始化。** 与 `verify` 同一套口径：没有仓库时 `repoReady:false` 加一句 `notice`，`entries` 照样列出工具目录里的实际内容，退出码 0。
+2. **只报能证明的事。** 适配器只声明「按顺序探测候选目录，取第一个存在的」，没有优先级模型，所以本视图只扫描那一个生效目录；其余存在的候选目录放在 `dirs[]` 里，带 `note` 说明「未扫描」。**不猜同名遮蔽**——按工具的私有加载顺序猜，比不说更糟。
+3. **不写盘。** 没有 plan、没有 apply、不产生检查点。界面上的「接入」按钮走的是普通的 `bind plan`。
+
+一台还没初始化仓库的机器上，工具目录里只有一个指向别处的链接，输出是这样（为省篇幅删掉了 `name`、`dirs` 等字段）：
+
+```json
+{"ok":true,"data":{"tools":[{"tool":"workbuddy","status":"detected",
+  "counts":{"visible":1,"effective":0,"broken":0,"foreign":1,"notLoaded":0},
+  "entries":[{"skill":"cangjie-skill","status":"foreign","kind":"link-external",
+    "target":"D:/WorkBuddyData/skills/cangjie-skill","managed":false,
+    "reason":"指向仓库之外的链接：会加载，但不是仓库的内容"}],
+  "notLoaded":[]}],"repoReady":false,
+  "notice":"仓库不可用（未初始化、已移动或配置损坏）：只列出工具目录里实际存在的内容，无法说明哪些 skill 属于仓库。"}}
+```
 
 ## verify：读的是账本，不是体检
 

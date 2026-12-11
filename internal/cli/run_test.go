@@ -267,6 +267,29 @@ func TestRunVerifyWithoutRepositoryIsSuccess(t *testing.T) {
 	}
 }
 
+// effective 与 verify 同类：只读、不要求仓库已初始化。没有仓库时仍要给出
+// repoReady=false 与一句说明，否则 tools 里的空计数会被脚本读成"工具里什么都没有"。
+func TestRunEffectiveWithoutRepositoryIsSuccess(t *testing.T) {
+	code, out, _ := runCLI(t, "effective")
+	if code != engine.ExitOK {
+		t.Fatalf("退出码 %d，期望 %d", code, engine.ExitOK)
+	}
+	res := decodeResult(t, out)
+	if ok, _ := res["ok"].(bool); !ok {
+		t.Fatalf("effective 应是成功结果：%v", res)
+	}
+	data, _ := res["data"].(map[string]any)
+	if ready, _ := data["repoReady"].(bool); ready {
+		t.Fatalf("没有仓库却报了 repoReady=true：%v", data)
+	}
+	if notice, _ := data["notice"].(string); notice == "" {
+		t.Fatalf("没有仓库时必须说明原因：%v", data)
+	}
+	if tools, ok := data["tools"].([]any); !ok || len(tools) == 0 {
+		t.Fatalf("tools 应列出每个适配器：%v", data["tools"])
+	}
+}
+
 // 有漂移也走成功路径：退出码表示"核对做完了"，漂移只体现在 bad 与 status 上。
 // 若这里改成非 0，CI 脚本会把"报告有漂移"和"命令没跑成"混为一谈。
 func TestRunVerifyDriftKeepsExitZero(t *testing.T) {

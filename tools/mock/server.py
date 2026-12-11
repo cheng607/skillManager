@@ -27,6 +27,7 @@ MAP = {
     ("tool", "adapter", "list"): "adapterlist.json",
     ("tool", "discover"): "discover.json",
     ("doctor",): "doctor.json",
+    ("effective",): "effective.json",
     ("repo", "info"): "repo.json",
     ("checkpoint", "list"): "cps.json",
 }

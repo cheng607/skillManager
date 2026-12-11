@@ -23,7 +23,7 @@
 go test ./...                    # 单元测试
 go vet ./...                     # 静态检查（CI 还会带 desktop,production 标签再跑一遍）
 gofmt -l .                       # 必须为空
-bash tools/e2e/e2e-contract.sh   # CLI 契约，174 项
+bash tools/e2e/e2e-contract.sh   # CLI 契约，187 项
 bash tools/e2e/e2e-fixes.sh      # 修复回归，12 项
 ```
 

@@ -43,6 +43,7 @@ SkillM 把这些副本收敛成一个仓库。工具的 skill 目录里只放指
 ## 功能特性
 
 - **单一副本**：skill 只存一份，工具目录里是链接，改一次即全部生效。
+- **看得见生效**：`skillm effective`（界面「生效视图」）逐个工具回答「它此刻会加载什么」——断链、缺 `SKILL.md`、外部条目、未接入分开展示，原因写在旁边。
 - **写前预演**：写操作分为 `plan` 与 `apply` 两段，`plan` 只读，能先看清将改动哪些文件。
 - **回读校验**：执行后逐项比对哈希与链接目标，不一致即判失败。
 - **可恢复**：进程被强制中断也不会留下半成品，`doctor` 会拦住后续写入，由人决定回滚或保留。
@@ -170,7 +171,7 @@ winget install --id NSIS.NSIS -e
 
 ```bash
 go test ./...                      # 单元测试：指纹、plan、补偿、冲突判定
-bash tools/e2e/e2e-contract.sh     # CLI 契约，174 项
+bash tools/e2e/e2e-contract.sh     # CLI 契约，187 项
 bash tools/e2e/e2e-fixes.sh        # 修复回归，12 项
 ```
 
@@ -252,6 +253,7 @@ skillManager/
 
 - 当前只适配 WorkBuddy；新增工具是实现一份适配器 JSON，无需改动代码。
 - 链接是唯一的部署方式，不支持复制模式；不识别链接的工具视为无法接入。
+- 生效视图只判定「目录里有什么、能不能读」，不模拟工具自身的加载顺序，因此不报同名遮蔽，也不估算上下文预算。
 - 上游能力仅提供比较（`skill upstream`），尚不自动拉取。
 - 不包含常驻监听、系统托盘与内置编辑器。
 - 仅支持 Windows，链接机制依赖 NTFS。
@@ -261,7 +263,8 @@ skillManager/
 
 - WorkBuddy 的技能列表能识别 junction skill 并正常调用；断开后消失，恢复后重新出现。
 - 批量接入与断开、跨盘 `repo move` 及回迁、跨盘 `skill remove` 与恢复均已实测通过。
-- `go vet`、`gofmt`、`go test ./...` 全绿；端到端契约 174/174，修复回归 12/12。同样的检查在 CI（`.github/workflows/ci.yml`，windows-latest）上随每次推送执行。
+- `skillm effective` 在真实的 WorkBuddy 目录上跑通：目录里一条指向别处的链接被判定为外部条目而非「生效」，未初始化仓库时仍返回完整视图与说明。
+- `go vet`、`gofmt`、`go test ./...` 全绿；端到端契约 187/187，修复回归 12/12。同样的检查在 CI（`.github/workflows/ci.yml`，windows-latest）上随每次推送执行。
 - 界面侧的四屏布局、批量选择、深色模式、差异弹层与进度展示经无头浏览器与真实点击验证；安装后在真实桌面启动，窗口标题为 `skillm · skill 仓库`。
 
 ## 相关文档

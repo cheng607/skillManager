@@ -375,6 +375,9 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:none;box-s
 .mini{font-size:11px;color:var(--ink-3)}
 /* 检查点表：时间列要放得下 12-07 17:16，别让它折成三行 */
 .rows.hist .rowhead,.rows.hist .row{grid-template-columns:18px 116px 1fr 88px 60px 80px}
+/* 生效视图：状态、依据（链接目标或路径）、一句原因，一屏能扫完 */
+.rows.eff .rowhead,.rows.eff .row{grid-template-columns:18px 126px 62px 1.35fr 1.4fr 66px}
+.rows.gaps .rowhead,.rows.gaps .row{grid-template-columns:18px 126px 1.25fr 1.45fr 66px}
 
 /* ── 接入表 ── */
 .toolbox{border-radius:14px;background:var(--panel);overflow:hidden;box-shadow:0 0 0 .5px rgba(0,0,0,.06),0 1px 3px rgba(0,0,0,.05)}

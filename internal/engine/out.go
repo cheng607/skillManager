@@ -351,6 +351,79 @@ type VerifyOut struct {
 	Notice string `json:"notice,omitempty"`
 }
 
+// ---------------------------------------------------------------- effective
+
+// EffectiveDir is one candidate directory of a tool. Active marks the directory
+// the adapter actually reads; a later candidate that also exists is reported
+// with Note saying it was not scanned, because the adapter has no precedence
+// model to say which one the tool would win with.
+type EffectiveDir struct {
+	Dir      string `json:"dir"`
+	Resolved string `json:"resolved,omitempty"`
+	Exists   bool   `json:"exists"`
+	Active   bool   `json:"active"`
+	Note     string `json:"note,omitempty"`
+	Error    string `json:"error,omitempty"`
+}
+
+// EffectiveEntry is one directory inside the tool's skills dir, classified by
+// what the tool can do with it right now.
+//
+//	status  effective — the tool can read it and it is the repository's content
+//	        broken    — it is in the directory but unreadable (dead link, no
+//	                    manifest, unparsable frontmatter)
+//	        foreign   — readable, but not the repository's content
+type EffectiveEntry struct {
+	Skill   string `json:"skill"`
+	Path    string `json:"path"`
+	Dir     string `json:"dir"`
+	Status  string `json:"status"`
+	Kind    string `json:"kind"` // link | link-external | dir
+	Target  string `json:"target,omitempty"`
+	Managed bool   `json:"managed"`
+	Reason  string `json:"reason,omitempty"`
+	Warn    string `json:"warn,omitempty"`
+}
+
+// EffectiveGap is something the tool cannot see: a projection the ledger claims
+// but the directory lacks, or an enabled skill that was never projected here.
+type EffectiveGap struct {
+	Skill  string `json:"skill"`
+	Reason string `json:"reason"`
+	Hint   string `json:"hint,omitempty"`
+}
+
+// EffectiveCounts is the arithmetic the page and the tests agree on. Visible is
+// every entry in the directory; the three statuses add up to it.
+type EffectiveCounts struct {
+	Visible   int `json:"visible"`
+	Effective int `json:"effective"`
+	Broken    int `json:"broken"`
+	Foreign   int `json:"foreign"`
+	NotLoaded int `json:"notLoaded"`
+}
+
+// EffectiveTool is one tool's slice of the view.
+type EffectiveTool struct {
+	Tool      string           `json:"tool"`
+	Name      string           `json:"name,omitempty"`
+	Status    string           `json:"status"` // detected | notDetected | unsupported
+	SkillsDir string           `json:"skillsDir,omitempty"`
+	Dirs      []EffectiveDir   `json:"dirs"`
+	Counts    EffectiveCounts  `json:"counts"`
+	Entries   []EffectiveEntry `json:"entries"`
+	NotLoaded []EffectiveGap   `json:"notLoaded"`
+	Error     string           `json:"error,omitempty"`
+}
+
+// EffectiveOut is the answer to `effective`.
+type EffectiveOut struct {
+	Tools     []EffectiveTool `json:"tools"`
+	Summary   EffectiveCounts `json:"summary"`
+	RepoReady bool            `json:"repoReady"`
+	Notice    string          `json:"notice,omitempty"`
+}
+
 // ---------------------------------------------------------------- doctor
 
 // DoctorOut is the answer to `doctor`.
