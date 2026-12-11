@@ -4,7 +4,6 @@
   "version": 1,
   "detect": {
     "dirs": [
-      "D:/WorkBuddyData/skills",
       "%USERPROFILE%/.workbuddy/skills",
       "%LOCALAPPDATA%/WorkBuddy/skills"
     ],
@@ -36,6 +35,6 @@
     "note": "全局停用的实现是移除该工具的投影，不是改配置"
   },
   "notes": {
-    "evidence": "用户级 ~/.workbuddy 本身是指向 D:/WorkBuddyData 的 junction，工具可正常读取，故判定跟随链接。"
+    "evidence": "用户级 ~/.workbuddy 常常是指向应用数据根目录的 junction（数据迁过盘时尤其如此），工具能正常读取，故判定跟随链接；realpath 负责把链接解析到数据根，避免同一个目录被算成两份。"
   }
 }
