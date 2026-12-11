@@ -61,7 +61,7 @@ SkillM 把这些副本收敛成一个仓库。工具的 skill 目录里只放指
 
 ## 安装
 
-构建产出两个文件，按需要选择：
+已发布的版本在 [Releases](https://github.com/cheng607/skillManager/releases) 页下载。也可以从源码构建，产出两个文件，按需要选择：
 
 | 产物 | 用途 |
 |---|---|
@@ -194,6 +194,27 @@ CGO_ENABLED=1 go build -tags "desktop,production" -ldflags "-w -s -H windowsgui"
 | `SKILLM_UI_ADDR` | 预览壳监听地址，默认 `127.0.0.1:17321` |
 | `SKILLM_CORE` | 预览壳调用的 CLI 路径 |
 | `SKILLM_DESKTOP_SELFTEST` | 设为 `1` 时不建窗口，跑通一次桥接调用后退出 |
+
+### 发版
+
+打标签即发版，`.github/workflows/release.yml` 负责剩下的事：
+
+```bash
+echo 0.3.0 > VERSION                 # 唯一手写处
+# 同步 wails.json 的 productVersion 与 installer.nsi 的 !define VERSION
+git commit -am "chore: 0.3.0"
+git tag v0.3.0
+git push origin main --tags
+```
+
+工作流四步，任何一步不过就停：
+
+1. **版本一致**：标签必须等于 `v` + `VERSION` 的内容，且标签所在提交必须在 `main` 上。
+2. **单测**：含 `VERSION` / `wails.json` / `installer.nsi` 三处副本的一致性检查。
+3. **构建**：`./build.sh setup` 出安装包与免安装程序，再用 CLI 验证 ldflags 真的注入了版本。
+4. **发布**：算 SHA-256，建 Release（安装包 + `SkillM.exe` + `SHA256SUMS.txt`），正文是 `.github/release-notes.md` 加上自动生成的变更列表。
+
+想先验证流水线本身而不真发版，在 Actions 页面选 `Release` → `Run workflow`：它走完全部构建与校验，只上传 artifact，不建 Release。
 
 ## 项目结构
 

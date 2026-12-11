@@ -1,0 +1,209 @@
+# 发版：推一个 v* 标签，自动出安装包、免安装程序与校验和，并建 GitHub Release。
+#
+# 为什么单独一个工作流而不是塞进 ci.yml：CI 是每次推送都跑的质量门，发版是
+# 「按一次就对外」的动作。两者的触发条件、权限（这里要 contents: write）和
+# 失败后的处置都不同；合在一起会让每次 PR 都拿到写权限。
+#
+# 版本号仍然只有 VERSION 文件一处手写。标签必须与它一致，不一致直接失败——
+# 这是唯一能挡住「发了 0.2.0 的包、二进制里写着 0.1.9」的地方，因为 ldflags
+# 注入的是 VERSION 文件的值，而不是标签名的值。
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  # 演练：走完全部构建与校验，只上传 artifact，不建 Release。
+  # 想验证改动有没有把流水线改坏时用它，不要为此打一个真标签。
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+# 发版不能并发，也绝不中途取消：两个 job 同时写同一个 Release 会互相覆盖。
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: 构建并发布
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # 要判断标签所在提交是否在 main 上，浅克隆不够。
+          fetch-depth: 0
+
+      # 版本一致性放在最前面：后面每一条都是几分钟的构建，让一个写错的标签
+      # 在三分钟内失败，而不是在产物出来之后。
+      - name: 版本一致性
+        run: |
+          set -euo pipefail
+          V=$(tr -d '[:space:]' < VERSION)
+          if ! [[ "$V" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "VERSION 不是 x.y.z：$V" >&2
+            exit 1
+          fi
+          echo "REL_VERSION=$V" >> "$GITHUB_ENV"
+          echo "VERSION 文件 = $V"
+
+          if [ "${{ github.ref_type }}" = "tag" ]; then
+            T="${{ github.ref_name }}"
+            if [ "$T" != "v$V" ]; then
+              echo "标签 $T 与 VERSION 文件（$V）不一致：标签应为 v$V" >&2
+              echo "要么改 VERSION 再提交后重打标签，要么把标签改成 v$V。" >&2
+              exit 1
+            fi
+            if ! git merge-base --is-ancestor HEAD origin/main; then
+              echo "标签所在提交不在 main 上：发版只从已合并的提交出发。" >&2
+              exit 1
+            fi
+            echo "标签 $T 在 main 上，可以发版。"
+          else
+            echo "workflow_dispatch：演练模式，只构建不发布。"
+          fi
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      # 版本注入校验那一步用 python 解析 JSON。
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+
+      # 单测里有一条专门比对 VERSION / wails.json / installer.nsi 三个副本，
+      # 正是发版前必须过的漂移检查——CI 已经在 main 上跑过，这里是为标签那一刻再确认一次。
+      # 两套端到端脚本不在这里重跑：它们是 main 上每次推送的门，发版只做「这一次
+      # 打出来的包还能不能用」的验证，见下面两步。
+      - name: 单元测试
+        run: go test ./...
+
+      # windows-latest 通常自带 NSIS，但不保证版本与路径；没有就装。
+      # build.sh 会去 /c/Program Files (x86)/NSIS/ 找，choco 装完正好在那里。
+      - name: 准备 NSIS
+        run: |
+          set -euo pipefail
+          if command -v makensis >/dev/null 2>&1; then
+            makensis -VERSION
+          else
+            echo "镜像里没有 makensis，用 choco 安装"
+            choco install nsis --no-progress -y
+            "/c/Program Files (x86)/NSIS/makensis.exe" -VERSION
+          fi
+
+      # 一次构建出两个发行文件：bin/SkillM.exe（免安装）与 bin/SkillM-Setup-<版本>.exe
+      # （安装包）。安装包装的就是同一个 exe，不是另一份程序。
+      - name: 构建安装包与免安装程序
+        run: bash ./build.sh setup
+
+      # 桌面应用是 -H windowsgui，没法在 CI 里跑起来问版本；CLI 用的是同一套
+      # ldflags 与同一份 VERSION，用它证明注入真的生效，而不只是「能编译」。
+      - name: 版本注入校验
+        run: |
+          set -euo pipefail
+          bash ./build.sh cli
+          got=$(./bin/cli/skillm.exe version)
+          echo "VERSION 文件 = $REL_VERSION"
+          echo "二进制       = $got"
+          case "$got" in
+            *"$REL_VERSION"*) ;;
+            *) echo "二进制里的版本与 VERSION 文件不一致" >&2; exit 1 ;;
+          esac
+          ./bin/cli/skillm.exe version --json \
+            | python -c "import json,sys;d=json.load(sys.stdin);assert d['ok'] and d['data']['version']=='$REL_VERSION',d"
+
+      # 上一步只证明了 CLI。真正要发出去的是 SkillM.exe：它是 GUI 子系统（-H windowsgui），
+      # 平时双击启动，CI 里没法看窗口，所以用 SKILLM_DESKTOP_SELFTEST=1 走一次
+      # 与界面完全相同的 Exec 桥接，确认「这个 exe 起得来、核心链进去了、能回答命令」。
+      # 空的 LOCALAPPDATA 下 doctor 必然回 E_REPO_MISSING，那是预期答案，不是失败。
+      - name: 桌面程序冒烟
+        run: |
+          set -euo pipefail
+          T="$(cygpath -m "$RUNNER_TEMP")/selftest"
+          rm -rf "$T" && mkdir -p "$T"
+          out=$(LOCALAPPDATA="$T" SKILLM_DESKTOP_SELFTEST=1 ./bin/SkillM.exe)
+          echo "selftest 输出：$out"
+          echo "$out" | python -c "import json,sys;d=json.load(sys.stdin);assert 'ok' in d,d"
+
+      - name: 归拢产物与校验和
+        run: |
+          set -euo pipefail
+          setup="bin/SkillM-Setup-$REL_VERSION.exe"
+          if [ ! -f "$setup" ]; then
+            echo "缺少 $setup，bin/ 实际内容：" >&2
+            ls -R bin >&2
+            exit 1
+          fi
+          if [ ! -f bin/SkillM.exe ]; then
+            echo "缺少 bin/SkillM.exe" >&2
+            exit 1
+          fi
+          # 安装包塞了压缩后的应用，正常在 1 MB 以上；几百字节说明 makensis 静默失败了。
+          size=$(stat -c%s "$setup")
+          if [ "$size" -lt 1000000 ]; then
+            echo "安装包只有 $size 字节，构建有问题" >&2
+            exit 1
+          fi
+
+          mkdir -p dist
+          cp "$setup" dist/
+          cp bin/SkillM.exe dist/
+          cd dist
+          sha256sum *.exe | tee SHA256SUMS.txt
+
+          {
+            echo "### SkillM $REL_VERSION"
+            echo ""
+            echo "| 文件 | 大小 |"
+            echo "|---|---|"
+            for f in *.exe; do
+              printf '| `%s` | %s bytes |\n' "$f" "$(stat -c%s "$f")"
+            done
+            echo ""
+            echo '```'
+            cat SHA256SUMS.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          # 不用 env.REL_VERSION：GITHUB_ENV 写进去的变量不在 env 上下文里，
+          # 表达式会静默变成空串。ref_name 在标签触发时就是 v0.2.0。
+          name: skillm-${{ github.ref_name }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 14
+
+      # Release 正文 = 固定的安装说明（仓库里可评审）+ GitHub 自动生成的变更列表。
+      # 自动列表按提交与 PR 标题生成，比手写 CHANGELOG 更不容易过期。
+      - name: 生成发布说明
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          sed "s/{{VERSION}}/$REL_VERSION/g" .github/release-notes.md > body.md
+          gh api --method POST "repos/${{ github.repository }}/releases/generate-notes" \
+            -f tag_name="${{ github.ref_name }}" --jq .body > auto.md
+          if [ -s auto.md ]; then
+            { echo ""; echo "---"; echo ""; cat auto.md; } >> body.md
+          fi
+
+      - name: 创建 Release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # --verify-tag：标签必须已经存在，避免 gh 悄悄在默认分支上新建一个。
+          gh release create "${{ github.ref_name }}" \
+            dist/*.exe dist/SHA256SUMS.txt \
+            --title "SkillM $REL_VERSION" \
+            --notes-file body.md \
+            --verify-tag

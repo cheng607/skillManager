@@ -50,6 +50,13 @@ jobs:
           go vet ./...
           go vet -tags "desktop,production" ./...
 
+      # 工作流本身也是代码。表达式写错（例如把 GITHUB_ENV 里的变量写进 with，
+      # 它不在 env 上下文里，会静默变成空串）只在发版那一刻才暴露，而那是最不该
+      # 失败的时刻。go run 免掉 PATH 与 .exe 后缀的差异，版本钉住保证可复现。
+      - name: 工作流静态检查
+        shell: bash
+        run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12 -color .github/workflows/*.yml
+
       - name: go test
         run: go test ./...
 

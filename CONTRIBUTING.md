@@ -78,6 +78,26 @@ docs: 补术语表，统一接入/检查点/预演三个词
 
 `type` 用 `feat` / `fix` / `refactor` / `docs` / `chore` / `test`；`scope` 用包名（`engine`、`cli`、`adapter`）或 `cmd` 下的命令名。正文说**为什么**，改动本身看 diff 就够。
 
+## 发版
+
+版本号只有一处手写：仓库根的 `VERSION`。另外两处副本（`wails.json` 的 `productVersion`、`installer.nsi` 的 `!define VERSION`）由 `internal/version` 的单测校验，漏改一处 `go test ./...` 就失败——不要靠记性。
+
+```bash
+echo 0.3.0 > VERSION
+# 同步 wails.json 的 productVersion 与 installer.nsi 的 !define VERSION
+git commit -am "chore: 0.3.0"
+git tag v0.3.0
+git push origin main --tags
+```
+
+标签必须等于 `v` + `VERSION` 的内容，且标签所在提交必须在 `main` 上，否则 `.github/workflows/release.yml` 在第一步就失败——那时还没花掉构建时间。之后它跑单测、`./build.sh setup`、算 SHA-256、建 Release，产物是安装包 + `SkillM.exe` + `SHA256SUMS.txt`。
+
+发布正文由两段拼成：`.github/release-notes.md`（安装与校验说明，改它要像改代码一样评审）和 GitHub 自动生成的变更列表。后者按提交与 PR 标题生成，所以提交信息别只写「fix」。
+
+只想验证流水线有没有被改坏，用 Actions 的 `Release` → `Run workflow`：全流程照跑，只上传 artifact，不建 Release。
+
+没有代码签名证书，用户首次运行会撞 SmartScreen。这是已知状态，不是回归；发布说明里已写明绕法，不要把它当 bug 反复报。
+
 ## 不要入库的东西
 
 `bin/`、`build/out/`、`*.exe`、`.workbuddy/`、`docs/prototype/shots/` 等过程产物已在 `.gitignore` 里。判据三条：有没有文档引用、能不能再生成、是不是交付件。截图一律只留本地。

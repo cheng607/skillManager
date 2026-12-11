@@ -1,6 +1,8 @@
 # 构建产物：三个可执行文件都是本地产物，不入库（重跑 ./build.sh 生成）
 /bin/
 /build/out/
+# 发版时归拢的产物与校验和（release.yml 在 runner 上生成，本地复现步骤也会留下）
+/dist/
 *.exe
 *.exe~
 *.dll
