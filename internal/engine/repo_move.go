@@ -133,8 +133,10 @@ func (e *Engine) RepoMovePlan(toRaw string) (*model.Plan, []model.Warning, error
 	newL := *l
 	newL.Entries = append([]model.Entry{}, l.Entries...)
 	for i := range newL.Entries {
-		if !util.SamePath(filepath.Dir(newL.Entries[i].Target), from) &&
-			!strings.HasPrefix(util.Norm(newL.Entries[i].Target), util.Norm(from)+"/") {
+		// Component-wise containment through util.Canonical, not a lowercased
+		// string prefix: a repo reached through a junction, an 8.3 short name or
+		// a subst drive would otherwise look "outside" and block the move.
+		if !util.SamePath(filepath.Dir(newL.Entries[i].Target), from) && !insideDir(newL.Entries[i].Target, from) {
 			return nil, nil, errf(codes.RepoMismatch, "entry %s points outside repo: %s", newL.Entries[i].ID, newL.Entries[i].Target)
 		}
 		newL.Entries[i].Target = filepath.Join(to, newL.Entries[i].Skill)
@@ -160,12 +162,18 @@ func (e *Engine) RepoMovePlan(toRaw string) (*model.Plan, []model.Warning, error
 		},
 	}
 	for _, en := range l.Entries {
+		// A projection that is already gone needs no removal; only the create
+		// half is planned, otherwise the precheck fails and a single hand-deleted
+		// link blocks moving the whole repository.
+		if pathExists(en.Path) {
+			ops = append(ops,
+				model.WriteOp{
+					Op: "link.remove", Path: en.Path, Target: en.Target, Kind: "junction",
+					Precheck: model.Precheck{IsJunction: true, Target: en.Target},
+					Note:     "断开旧投影 " + en.Path,
+				})
+		}
 		ops = append(ops,
-			model.WriteOp{
-				Op: "link.remove", Path: en.Path, Target: en.Target, Kind: "junction",
-				Precheck: model.Precheck{IsJunction: true, Target: en.Target},
-				Note:     "断开旧投影 " + en.Path,
-			},
 			model.WriteOp{
 				Op: "link.create", Path: en.Path, Target: filepath.Join(to, en.Skill), Kind: "junction",
 				Precheck: model.Precheck{NotExists: true},

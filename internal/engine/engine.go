@@ -640,6 +640,16 @@ func (e *Engine) BindPlan(skill, tool string) (*model.Plan, []model.Warning, err
 	if err != nil {
 		return nil, nil, err
 	}
+	// A ledger row whose projection is gone is not a conflict: someone deleted
+	// the link (Explorer, another tool, a cleanup script), and the honest repair
+	// is to create it again. Reporting "occupied" here used to make the row
+	// permanently stuck — unbind refused it too — so neither the link nor the
+	// ledger could ever be brought back in line.
+	//
+	// A junction that points somewhere else is the same story with a link still
+	// in place (the repository was moved by hand, the link was re-created): the
+	// path is ours per the ledger, so re-pointing it is a repair, not a conflict.
+	repair := ""
 	for _, en := range l.Entries {
 		if util.SamePath(en.Path, linkPath) {
 			if wop.IsJunction(linkPath) {
@@ -660,6 +670,12 @@ func (e *Engine) BindPlan(skill, tool string) (*model.Plan, []model.Warning, err
 					}
 					return plan, fmWarnings, nil
 				}
+				repair = "retarget"
+				break
+			}
+			if !pathExists(linkPath) {
+				repair = "missing"
+				break
 			}
 			be := errf(codes.PrecheckFailed, "%s is occupied by a foreign entry", linkPath)
 			be.Hint = "remove or rename the conflicting directory before binding"
@@ -670,12 +686,15 @@ func (e *Engine) BindPlan(skill, tool string) (*model.Plan, []model.Warning, err
 	// A plan must never promise an op that apply is going to refuse (IR-02:
 	// 预演须列冲突). Anything sitting at the destination that is not a healthy
 	// ledger-owned projection is a conflict, so refuse here instead of letting
-	// the user confirm a plan that cannot run.
-	if _, err := os.Lstat(linkPath); err == nil {
-		be := errf(codes.PrecheckFailed, "%s already exists but is not a projection of this repo", linkPath)
-		be.Hint = "remove or rename that folder; if it looks like a stale projection of skillm's own, run `skillm verify` first"
-		be.Path = linkPath
-		return nil, nil, be
+	// the user confirm a plan that cannot run. A retargeted junction is the
+	// exception: the ledger owns that path, and the plan starts by removing it.
+	if repair != "retarget" {
+		if _, err := os.Lstat(linkPath); err == nil {
+			be := errf(codes.PrecheckFailed, "%s already exists but is not a projection of this repo", linkPath)
+			be.Hint = "remove or rename that folder; if it looks like a stale projection of skillm's own, run `skillm verify` first"
+			be.Path = linkPath
+			return nil, nil, be
+		}
 	}
 
 	op := model.WriteOp{
@@ -683,10 +702,29 @@ func (e *Engine) BindPlan(skill, tool string) (*model.Plan, []model.Warning, err
 		Precheck: model.Precheck{NotExists: true},
 		Note:     fmt.Sprintf(`mklink /J "%s" "%s"`, linkPath, target),
 	}
+	ops := []model.WriteOp{}
+	summary := fmt.Sprintf("接入 %s → %s", skill, a.Name)
+	switch repair {
+	case "missing":
+		// Say what it is, so the confirm prompt does not read like a first-time
+		// bind: the ledger row is being healed, not added.
+		summary = fmt.Sprintf("重建 %s → %s（投影曾被外部删除）", skill, a.Name)
+	case "retarget":
+		// Re-point it: the old link is removed first (rollback restores it to the
+		// target it actually had), then the correct one is created.
+		old, _ := wop.ReadTarget(linkPath)
+		ops = append(ops, model.WriteOp{
+			Op: "link.remove", Path: linkPath, Target: old, Kind: "junction",
+			Precheck: model.Precheck{IsJunction: true, Target: old},
+			Note:     fmt.Sprintf(`rmdir "%s"`, linkPath),
+		})
+		summary = fmt.Sprintf("重建 %s → %s（链接曾指向别处）", skill, a.Name)
+	}
+	ops = append(ops, op)
 	plan := &model.Plan{
 		ID: util.Stamp(time.Now()) + "-" + util.ShortID(), Kind: "bind",
-		CreatedAt: util.Now(), Summary: fmt.Sprintf("接入 %s → %s", skill, a.Name),
-		Ops: []model.WriteOp{op},
+		CreatedAt: util.Now(), Summary: summary,
+		Ops: ops,
 		Payload: map[string]string{
 			"skill": skill, "tool": tool, "path": linkPath,
 			"target": target, "contentHash": ch, "name": fm.Flat["name"],
@@ -856,23 +894,50 @@ func (e *Engine) UnbindPlan(skill, tool string) (*model.Plan, error) {
 	if found == nil {
 		return nil, errf(codes.NotInLedger, "no ledger entry %s; refusing to touch foreign paths", id)
 	}
-	if !wop.IsJunction(found.Path) {
-		return nil, errf(codes.PrecheckFailed, "%s is no longer a junction (externally replaced)", found.Path)
+	// A projection that is already gone needs no removal, but the ledger row
+	// still has to go: without this branch the row could never be cleared
+	// (bind refused it as "occupied", unbind refused it here), which made
+	// deleting a link by hand a permanent dead end.
+	//
+	// A junction pointing elsewhere is removable too — it is a link at a path
+	// the ledger owns, and removing a link never touches the content behind it.
+	// The op records the target it actually has, so rollback can put it back.
+	missing := !pathExists(found.Path)
+	if !missing && !wop.IsJunction(found.Path) {
+		be := errf(codes.PrecheckFailed, "%s is no longer a junction (externally replaced)", found.Path)
+		be.Hint = "那个路径现在是别的内容，skillm 不会删它；把它移走后重试"
+		return nil, be
 	}
-	t, err := wop.ReadTarget(found.Path)
-	if err != nil || !util.SamePath(t, found.Target) {
-		return nil, errf(codes.PrecheckFailed, "%s now points at %q, expected %q", found.Path, t, found.Target)
-	}
-	op := model.WriteOp{
-		Op: "link.remove", Path: found.Path, Target: found.Target, Kind: "junction",
-		Precheck: model.Precheck{IsJunction: true, Target: found.Target},
-		Note:     fmt.Sprintf(`rmdir "%s"`, found.Path),
+	var op model.WriteOp
+	retargeted := false
+	if !missing {
+		actual, err := wop.ReadTarget(found.Path)
+		if err != nil {
+			return nil, errf(codes.PrecheckFailed, "cannot read the link at %s: %v", found.Path, err)
+		}
+		retargeted = !util.SamePath(actual, found.Target)
+		op = model.WriteOp{
+			Op: "link.remove", Path: found.Path, Target: actual, Kind: "junction",
+			Precheck: model.Precheck{IsJunction: true, Target: actual},
+			Note:     fmt.Sprintf(`rmdir "%s"`, found.Path),
+		}
 	}
 	entryBytes, _ := json.Marshal(found)
+	ops := []model.WriteOp{}
+	summary := "断开 " + id
+	switch {
+	case missing:
+		summary = "销账 " + id + "（投影已不存在）"
+	case retargeted:
+		summary = "断开 " + id + "（链接曾指向别处）"
+	}
+	if !missing {
+		ops = append(ops, op)
+	}
 	plan := &model.Plan{
 		ID: util.Stamp(time.Now()) + "-" + util.ShortID(), Kind: "unbind",
-		CreatedAt: util.Now(), Summary: "断开 " + id, Ops: []model.WriteOp{op},
-		Payload: map[string]string{"id": id, "entry": string(entryBytes)},
+		CreatedAt: util.Now(), Summary: summary, Ops: ops,
+		Payload: map[string]string{"id": id, "entry": string(entryBytes), "path": found.Path},
 	}
 	if err := e.savePlan(plan); err != nil {
 		return nil, err
@@ -906,8 +971,10 @@ func (e *Engine) UnbindApply(planID string) (*UnbindApplyOut, error) {
 	if execErr != nil {
 		return fail("unbind.execute", execErr)
 	}
-	path := ""
-	if len(plan.Ops) > 0 {
+	// The path comes from the payload: a "write-off" plan (projection already
+	// gone) has no ops to read it from, and older plans predate the field.
+	path := plan.Payload["path"]
+	if path == "" && len(plan.Ops) > 0 {
 		path = plan.Ops[0].Path
 	}
 	if _, err := os.Lstat(path); err == nil {

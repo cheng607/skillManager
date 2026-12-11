@@ -20,6 +20,7 @@ import (
 	"path"
 	"path/filepath"
 	"runtime"
+	"skillm/internal/cli"
 	"skillm/internal/codes"
 	"strings"
 	"time"
@@ -29,25 +30,9 @@ type request struct {
 	Argv []string `json:"argv"`
 }
 
-// allowedCommands is a subcommand-level whitelist. The old group-level check
-// let any localhost process run repo init --force or adapter save without the
-// UI ever offering those flags. Only commands the bundled UI can actually
-// issue are listed; unknown subcommands are rejected.
-var allowedCommands = map[string]map[string]bool{
-	"repo":       {"init": true, "info": true},
-	"skill":      {"list": true, "add": true, "apply": true, "show": true, "upstream": true, "new": true, "remove": true, "set-group": true, "enable": true, "disable": true},
-	"group":      {"list": true, "create": true, "rename": true, "delete": true, "reorder": true},
-	"tool":       {"list": true, "detect": true, "scan": true, "discover": true, "adapter": true},
-	"bind":       {"plan": true, "apply": true},
-	"unbind":     {"plan": true, "apply": true},
-	"verify":     {"": true},
-	"doctor":     {"": true},
-	"version":    {"": true},
-	"checkpoint": {"list": true, "show": true, "diff": true, "restore": true, "apply": true},
-	"recover":    {"status": true, "plan": true, "apply": true, "keep": true},
-	"batch":      {"plan": true, "apply": true},
-	"plan":       {"list": true, "cancel": true},
-}
+// allowedCommands used to live here as a hand-maintained group/subcommand map.
+// It now comes from internal/cli's registry (see cli.UIAllowed): the shell and
+// the CLI answer "is this a command?" from one table.
 
 // forbiddenFlags are flags the UI never sends but which change state in ways
 // the operator should only do from the CLI (destructive or policy overrides).
@@ -75,39 +60,20 @@ func isLoopbackHost(host string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
-// validateArgv enforces the subcommand whitelist and forbidden flags. tool
-// adapter has a third segment (list/save/remove) checked by its own table.
-// adapterCommands mirrors what the CLI can do with an adapter. show/test only
-// read and re-probe, so the shell exposes them for parity with the CLI; save and
-// remove/restore are the write paths.
-var adapterCommands = map[string]bool{
-	"list": true, "show": true, "test": true,
-	"save": true, "remove": true, "restore": true,
-}
-
+// validateArgv enforces the command whitelist and forbidden flags.
+//
+// The whitelist is not a copy of the CLI's command list: it asks internal/cli,
+// so the shell can drive exactly what the CLI registers, and a new command is
+// reachable from the UI without a second edit. Commands that can move or delete
+// the whole repository carry noUI in the registry and are refused here. The
+// only thing this file still decides on its own is which *flags* the UI may
+// send — --force changes state the operator should choose from the CLI.
 func validateArgv(argv []string) error {
 	if len(argv) == 0 {
 		return fmt.Errorf("argv is required")
 	}
-	subs, ok := allowedCommands[argv[0]]
-	if !ok {
-		return fmt.Errorf("command group not allowed")
-	}
-	sub := ""
-	if len(argv) > 1 && !strings.HasPrefix(argv[1], "-") {
-		sub = argv[1]
-	}
-	if !subs[sub] {
-		return fmt.Errorf("subcommand not allowed")
-	}
-	if argv[0] == "tool" && sub == "adapter" {
-		third := ""
-		if len(argv) > 2 && !strings.HasPrefix(argv[2], "-") {
-			third = argv[2]
-		}
-		if !adapterCommands[third] {
-			return fmt.Errorf("adapter command not allowed")
-		}
+	if err := cli.UIAllowed(argv); err != nil {
+		return err
 	}
 	for _, a := range argv {
 		if forbiddenFlags[a] || strings.HasPrefix(a, "--force=") {

@@ -72,7 +72,7 @@ skillm --help | skillm <命令> --help | skillm help exits | skillm help codes
 skillm help commands          # 全部命令与单行用法（--json 返回结构化列表）
 ```
 
-命令表是**生成的**，不是抄的：每条的用法与说明都来自 `internal/cli/registry.go` 的登记表，`skillm help commands` 打印的就是那张表本身。加一个命令只需在登记表加一行、在 `handlers.go` 写它的函数，`--help`、组页、`help commands` 与 e2e 的帮助页循环会同时跟上。
+命令表是**生成的**，不是抄的：每条的用法与说明都来自 `internal/cli/registry.go` 的登记表，`skillm help commands` 打印的就是那张表本身。加一个命令只需在登记表加一行、在 `handlers.go` 写它的函数，`--help`、组页、`help commands`、预览壳（`cmd/skillmui`）的命令白名单与 e2e 的帮助页循环会同时跟上——预览壳的白名单也从这张表来，所以「CLI 有、界面没有」这种漂移不存在；只有标了 `noUI` 的（`repo move` / `repo apply`）不对外开放，理由写在它那一行旁边。
 
 `skill list` 的过滤在合并磁盘与 meta 之后进行，`count` 是过滤后条数、`total` 是仓库总数：
 
@@ -132,3 +132,21 @@ skillm skill list --group 文档 --state on --q pdf
 - `recover keep <txnId>`：保留现状并清掉失效锁。
 
 引擎**不自动决定**。检查点 `restore` 同时比对账本哈希与磁盘实际状态，迁移检查点拒绝直接恢复并引导反向迁移。
+
+## 投影被外部删掉之后
+
+账本里的一条记录，磁盘上的链接可能已经不是当初那条（资源管理器里删了、清理脚本扫了、有人手动把仓库搬了位置）。按 `verify` 报的状态分三种处置：
+
+| 磁盘状态 | `verify` 报 | `bind` | `unbind` / `skill disable` |
+|---|---|---|---|
+| 链接不见了 | `missing` | **重建**：计划是单条 `link.create`，摘要写明「投影曾被外部删除」 | **销账**：生成零 op 的计划，只清账本，不碰磁盘 |
+| 还是链接，但指向别处 | `retargeted` | **重建**：先移除再创建，摘要写明「链接曾指向别处」 | **断开**：移除这条链接（不碰目标内容） |
+| 已经是实体目录或文件 | `replaced` | 拒绝：`occupied by a foreign entry` | 拒绝：那是别的内容，skillm 不删 |
+
+前两种是可自愈的：`bind` 会把链接补回/改对，`unbind` 会把账本销干净，`repo move` 也不会因为一条链接缺失而整体失败（缺的那条只补建、不预删）。第三种一律拒绝——删别人的目录不是本工具该做的决定，提示里会说明先把它移走。
+
+```bash
+skillm verify                                        # 先看是 missing、retargeted 还是 replaced
+skillm bind plan --skill a --tool workbuddy --yes    # missing / retargeted → 重建
+skillm unbind plan --skill a --tool workbuddy --yes  # missing → 销账，retargeted → 断开
+```

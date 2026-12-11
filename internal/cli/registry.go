@@ -69,7 +69,13 @@ type command struct {
 	syn      string
 	text     string
 	planHint string
-	run      handler
+	// noUI keeps a command out of the local web shell (cmd/skillmui). The shell
+	// validates argv against this table rather than keeping its own copy, so a
+	// newly registered command is reachable from the UI without a second edit;
+	// only the ones that can move or delete the whole repository are withheld,
+	// and they say so here instead of in a list on the other side of the repo.
+	noUI bool
+	run  handler
 }
 
 // key is the space-joined path, the form users type and the form help lookups
@@ -101,12 +107,15 @@ var registry = []command{
 		syn:  "skillm repo move --to <新路径> [--yes]",
 		text: `把仓库整体迁到另一个位置：链接按新位置重建，旧仓默认保留。
 --delete-old 只在 apply 阶段生效（旧仓归档而非删除）。`,
-		run: repoMove,
+		// 整个仓库搬家：路径、链接、账本一起动，只留给人从命令行发起。
+		noUI: true,
+		run:  repoMove,
 	},
 	{
 		path:     []string{"repo", "apply"},
 		syn:      "skillm repo apply --plan <id> [--delete-old]",
 		planHint: "repo move --to E:/skills 先出计划（--yes 可一步完成）",
+		noUI:     true, // repo move 的计划只该由 CLI 执行
 		run:      repoApply,
 	},
 
@@ -390,6 +399,47 @@ func indexCommands(list []command) map[string]*command {
 		m[list[i].key()] = &list[i]
 	}
 	return m
+}
+
+// Paths lists every registered command path, in table order. Callers that need
+// to enumerate the command surface (the web shell, `help commands`, e2e) read
+// it here instead of keeping a copy that drifts.
+func Paths() [][]string {
+	out := make([][]string, 0, len(registry))
+	for i := range registry {
+		out = append(out, append([]string{}, registry[i].path...))
+	}
+	return out
+}
+
+// UIAllowed reports whether the local web shell (cmd/skillmui) may run argv.
+//
+// The shell used to carry its own group/subcommand whitelist, which meant a
+// command added to the table was invisible to the UI until someone remembered
+// to edit a map in another package. Here the answer comes from the same table
+// dispatch uses, so "registered" and "reachable from the UI" cannot drift; the
+// exceptions are the noUI rows and they are visible where the command is
+// declared. Resolution is by longest prefix, exactly like dispatch, so the
+// shell cannot reach a path the CLI does not have.
+func UIAllowed(argv []string) error {
+	if len(argv) == 0 {
+		return fmt.Errorf("argv is required")
+	}
+	// `version` is answered before the engine is constructed — it has to work
+	// when the machine state is missing or corrupt, which is exactly when
+	// someone asks which build they are running — so it has no registry row.
+	// It only reads, and the shell has always been allowed to ask.
+	if argv[0] == "version" {
+		return nil
+	}
+	cmd, _, err := resolve(argv)
+	if err != nil {
+		return fmt.Errorf("command not allowed")
+	}
+	if cmd.noUI {
+		return fmt.Errorf("command not allowed from the web shell")
+	}
+	return nil
 }
 
 // resolve finds the longest registered prefix of args. Longest, not exact: the

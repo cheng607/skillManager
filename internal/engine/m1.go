@@ -267,9 +267,22 @@ func (e *Engine) SkillEnable(id string, enabled bool) (*SkillEnableOut, error) {
 		}
 		ops := []model.WriteOp{}
 		for _, en := range bindingsOf(l, id) {
+			// A projection someone already deleted needs no removal op: the
+			// precheck would fail and block disable, which is how a hand-deleted
+			// link used to make a skill impossible to turn off. Dropping the
+			// ledger row below is enough.
+			if !pathExists(en.Path) {
+				continue
+			}
+			// Remove whatever link is actually there (it may have been re-pointed
+			// by hand) and record that target, so a rollback restores it as-is.
+			actual, terr := wop.ReadTarget(en.Path)
+			if terr != nil {
+				actual = en.Target
+			}
 			ops = append(ops, model.WriteOp{
-				Op: "link.remove", Path: en.Path, Target: en.Target, Kind: "junction",
-				Precheck: model.Precheck{IsJunction: true, Target: en.Target},
+				Op: "link.remove", Path: en.Path, Target: actual, Kind: "junction",
+				Precheck: model.Precheck{IsJunction: true, Target: actual},
 				Note:     "停用断开投影 " + en.ID,
 			})
 		}
