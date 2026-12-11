@@ -61,28 +61,40 @@ SkillM 把这些副本收敛成一个仓库。工具的 skill 目录里只放指
 
 ## 安装
 
-发行产物只有一个文件：`bin/SkillM.exe`（约 12 MB）。
+构建产出两个文件，按需要选择：
+
+| 产物 | 用途 |
+|---|---|
+| `bin/SkillM-Setup-<版本>.exe` | 安装包，双击进入向导，装好自动登记到「设置 → 应用」 |
+| `bin/SkillM.exe` | 程序本体，免安装，放哪都能跑 |
+
+### 安装包
+
+双击 `SkillM-Setup-0.2.0.exe`，向导按标准流程走：
+
+1. **欢迎页**，说明安装范围。
+2. **安装目录**，默认 `%LOCALAPPDATA%\Programs\SkillM`，可改成任意有写权限的位置（例如 `D:\Apps\SkillM`）。
+3. **组件选择**，可取消「桌面快捷方式」与「开始菜单快捷方式」。
+4. **安装**，写入程序、注册卸载信息。
+5. **完成**，可勾选立即启动。
+
+按当前用户安装，不请求管理员权限，也不会弹出 UAC。装完后「设置 → 应用」里能看到 SkillM，卸载入口就在那里。
+
+脚本或批量部署可以静默安装：
+
+```powershell
+SkillM-Setup-0.2.0.exe /S /D=D:\Apps\SkillM
+```
+
+`/S` 表示静默，`/D` 指定目录，必须放在最后且不加引号。
 
 ### 免安装运行
 
-把 `SkillM.exe` 放到任意目录，双击启动。不需要安装程序，也不需要额外运行库。
-
-### 安装到系统
-
-需要桌面与开始菜单图标时，运行安装脚本：
-
-```powershell
-# 双击 tools\win\install.cmd，或在 PowerShell 中执行
-powershell -ExecutionPolicy Bypass -File tools\win\install.ps1
-```
-
-脚本把程序复制到 `%LOCALAPPDATA%\Programs\SkillM\`，并在桌面与开始菜单创建快捷方式。快捷方式指向这份副本，与仓库目录互不干扰：仓库可用 `repo move` 迁至其他磁盘，无需重新安装。
+直接双击 `SkillM.exe`。不需要安装程序，也不需要额外运行库，程序与用户数据互不耦合。
 
 ### 卸载
 
-```powershell
-powershell -ExecutionPolicy Bypass -File tools\win\install.ps1 -Uninstall
-```
+在「设置 → 应用」中找到 SkillM 卸载，或运行安装目录下的 `uninstall.exe`。
 
 只删除程序目录与快捷方式，仓库内容与 `%LOCALAPPDATA%\skillm` 下的配置均保留。
 
@@ -133,13 +145,23 @@ powershell -ExecutionPolicy Bypass -File tools\win\install.ps1 -Uninstall
 ### 构建命令
 
 ```bash
-./build.sh              # bin/SkillM.exe，唯一的发行产物
+./build.sh              # bin/SkillM.exe
+./build.sh setup        # 追加 bin/SkillM-Setup-<版本>.exe 安装包（需要 NSIS）
 ./build.sh cli          # bin/cli/skillm.exe，脚本与 CI 使用
 ./build.sh dev          # 追加 bin/dev/skillmui.exe，浏览器预览 web/
-./build.sh all          # 三样全出
+./build.sh all          # 程序 + CLI + 预览壳（不含安装包）
 ```
 
-默认只构建桌面应用，`cli` 与 `dev` 属开发辅助，不会留在 `bin/`。输出根目录可用环境变量 `OUT` 覆盖。
+默认只构建程序本体，`cli` 与 `dev` 属开发辅助，不会留在 `bin/`。输出根目录可用环境变量 `OUT` 覆盖。
+
+安装包由 `tools/win/installer.nsi` 定义，需要 NSIS 3：
+
+```bash
+winget install --id NSIS.NSIS -e
+./build.sh setup
+```
+
+版本号默认 `0.2.0`，可用 `VERSION=0.3.0 ./build.sh setup` 覆盖；`MAKENSIS` 可指定 `makensis.exe` 的路径。安装包固定输出到 `bin/`。
 
 ### 测试
 
@@ -193,7 +215,7 @@ skillManager/
 ├── tools/
 │   ├── icon/                                        图标工具：拼装 ico、校验 exe 资源、读取窗口图标
 │   ├── e2e/                                         端到端校验脚本
-│   ├── win/                                         安装与快捷方式脚本
+│   ├── win/                                         安装包定义 installer.nsi、窗口截图工具 uishot
 │   └── mock/                                        离线渲染用假服务与截图脚本
 └── docs/                                            文档索引见 docs/README.md
 ```
