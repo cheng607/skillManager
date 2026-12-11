@@ -220,7 +220,7 @@ skillManager/
 │   ├── icon/                                        图标工具：拼装 ico、校验 exe 资源、读取窗口图标
 │   ├── e2e/                                         端到端校验脚本
 │   ├── win/                                         安装包定义 installer.nsi、窗口截图工具 uishot
-│   └── mock/                                        离线渲染用的假服务与固定数据
+│   └── mock/                                        离线渲染用的假服务与固定数据（路径均为占位值）
 └── docs/                                            文档索引见 docs/README.md
 ```
 

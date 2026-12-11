@@ -2,6 +2,12 @@
 
 Serves web/ with canned JSON captured from `bin/skillm.exe ... --json`, so the
 frontend renders the exact same DOM as the real app without spawning processes.
+
+The fixtures are captured from a real machine, so every path in them is scrubbed
+to a placeholder before committing: the user profile is `C:/Users/you`, the repo
+is `D:/skills`, tool dirs sit under `D:/tools/...`, and `%VAR%` templates stay as
+templates. Re-capturing? Scrub again — `go test -run TestMockFixtures` fails on a
+real user name or on this machine's data dir.
 """
 import http.server
 import json
