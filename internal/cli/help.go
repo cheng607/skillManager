@@ -31,7 +31,7 @@ const rootUsage = `skillm — 一份内容，多个工具共用
   help        [命令] | exits                  帮助与退出码
 
 全局 flag
-  --json       输出 JSON 结果（默认即 JSON）
+  --json       输出 JSON 结果（help 与 version 默认给人读）
   --dry-run    只做预检并列出将执行的 WriteOp，不写盘、不落计划
   --yes        生成计划后立即执行（一次性完成 plan+apply）
   --help       显示帮助
@@ -142,6 +142,38 @@ var usage = map[string]string{
   skillm recover keep <txnId>              保留现状并清掉失效锁`,
 
 	"plan cancel": `skillm plan cancel --plan <id>`,
+
+	// 组级说明：`skillm skill --help` 只到组这一层，没有这些条目就会掉回总帮助，
+	// 等于问「skill 有哪些子命令」却答了一份全量命令表。
+	"skill": `skill 子命令
+  list|show|add|new|remove|apply|enable|disable|set-group|upstream
+
+单个命令的说明用 skillm skill <子命令> --help。`,
+
+	"group": `group 子命令
+  list|create|rename|delete|reorder`,
+
+	"tool": `tool 子命令
+  list|detect|scan|discover|adapter`,
+
+	"bind": `bind 子命令
+  skillm bind plan --skill <id> --tool <id>
+  skillm bind apply --plan <id>`,
+
+	"unbind": `unbind 子命令
+  skillm unbind plan --skill <id> --tool <id>
+  skillm unbind apply --plan <id>`,
+
+	"batch": `batch 子命令
+  skillm batch plan --skills a,b,c --tool <id> --op bind|unbind|remove
+  skillm batch apply --plan <id>`,
+
+	"checkpoint": `checkpoint 子命令
+  list|show <id>|diff <id>|restore <id>|apply --plan <id>`,
+
+	"plan": `plan 子命令
+  skillm plan list
+  skillm plan cancel --plan <id>`,
 
 	"version": `skillm version
 

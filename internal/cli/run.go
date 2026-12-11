@@ -6,6 +6,7 @@ package cli
 import (
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -147,7 +148,11 @@ func (r runner) run(argv []string) int {
 }
 
 func errorInfo(err error) *model.ErrorInfo {
-	if be, ok := err.(*engine.BizError); ok {
+	// errors.As rather than a type assertion: a BizError wrapped with %w still
+	// carries a code, and losing it would downgrade a usage error to E_INTERNAL
+	// and change the process exit code from 2 to 1.
+	var be *engine.BizError
+	if errors.As(err, &be) {
 		return &model.ErrorInfo{Code: be.Code, Msg: be.Msg, Path: be.Path, Hint: be.Hint}
 	}
 	msg := err.Error()
@@ -523,7 +528,7 @@ func dispatch(e *engine.Engine, args []string, f map[string]string) (map[string]
 			return res, "", nil, err
 		}
 	}
-	return nil, "", nil, &engine.BizError{Code: "E_USAGE", Msg: fmt.Sprintf("unknown command: %s %s", group, cmd)}
+	return nil, "", nil, &engine.BizError{Code: "E_USAGE", Msg: "unknown command: " + strings.TrimSpace(group+" "+cmd)}
 }
 
 // dispatchAdapter handles `tool adapter ...` — the data-driven path for

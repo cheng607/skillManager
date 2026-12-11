@@ -10,7 +10,7 @@
 go run ./cmd/skillm repo info
 ```
 
-所有命令支持 `--json`（默认即 JSON）与 `--help`。写盘命令是 `plan → apply` 两段：`plan` 只读、不落盘，`apply` 必须带 `--plan <id>`。脚本里想一步到位就加 `--yes`（生成计划后立即执行），只想看会发生什么就加 `--dry-run`（跑同样的预检、列出 WriteOp，不写盘也不落计划）。
+所有命令都支持 `--json`。默认输出 JSON，仅 `help` 与 `version` 例外——这两个默认给人读，加 `--json` 时仍返回结构化结果。写盘命令是 `plan → apply` 两段：`plan` 只读、不落盘，`apply` 必须带 `--plan <id>`。脚本里想一步到位就加 `--yes`（生成计划后立即执行），只想看会发生什么就加 `--dry-run`（跑同样的预检、列出 WriteOp，不写盘也不落计划）。
 
 ## 命令
 
