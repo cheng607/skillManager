@@ -23,15 +23,14 @@ func TestVerifyWithoutRepositoryExplainsEmptyScope(t *testing.T) {
 	if err != nil {
 		t.Fatalf("未初始化仓库时 verify 不该失败：%v", err)
 	}
-	if ready, _ := res["repoReady"].(bool); ready {
+	if res.RepoReady {
 		t.Fatalf("没有仓库却报了 repoReady=true：%v", res)
 	}
-	if res["total"] != 0 {
-		t.Fatalf("空账本的 total 应为 0，实际 %v", res["total"])
+	if res.Total != 0 {
+		t.Fatalf("空账本的 total 应为 0，实际 %d", res.Total)
 	}
-	notice, _ := res["notice"].(string)
-	if !strings.Contains(notice, "doctor") {
-		t.Fatalf("空核对范围的 notice 应指向 doctor，实际 %q", notice)
+	if !strings.Contains(res.Notice, "doctor") {
+		t.Fatalf("空核对范围的 notice 应指向 doctor，实际 %q", res.Notice)
 	}
 
 	// 只读契约：读一遍不能顺手把 config.json / ledger.json 写出来。
@@ -50,14 +49,14 @@ func TestVerifyReadyRepositoryWithEmptyLedgerHasNoNotice(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ready, _ := res["repoReady"].(bool); !ready {
+	if !res.RepoReady {
 		t.Fatalf("已初始化仓库却报了 repoReady=false：%v", res)
 	}
-	if _, has := res["notice"]; has {
-		t.Fatalf("仓库正常时不该有 notice：%v", res["notice"])
+	if res.Notice != "" {
+		t.Fatalf("仓库正常时不该有 notice：%v", res.Notice)
 	}
-	if res["total"] != 0 || res["bad"] != 0 {
-		t.Fatalf("空账本应为 total=0 bad=0，实际 %v/%v", res["total"], res["bad"])
+	if res.Total != 0 || res.Bad != 0 {
+		t.Fatalf("空账本应为 total=0 bad=0，实际 %d/%d", res.Total, res.Bad)
 	}
 }
 
@@ -85,15 +84,14 @@ func TestVerifyStillReadsLedgerWhenRepositoryUnreachable(t *testing.T) {
 	if err != nil {
 		t.Fatalf("仓库不可达时 verify 仍应给出报告：%v", err)
 	}
-	if ready, _ := res["repoReady"].(bool); ready {
+	if res.RepoReady {
 		t.Fatal("仓库不可达却报了 repoReady=true")
 	}
-	if res["total"] != 1 || res["bad"] != 1 {
-		t.Fatalf("应核对 1 条且判为漂移，实际 total=%v bad=%v", res["total"], res["bad"])
+	if res.Total != 1 || res.Bad != 1 {
+		t.Fatalf("应核对 1 条且判为漂移，实际 total=%d bad=%d", res.Total, res.Bad)
 	}
-	notice, _ := res["notice"].(string)
-	if !strings.Contains(notice, "1 条") {
-		t.Fatalf("notice 应说明仍核对了 1 条，实际 %q", notice)
+	if !strings.Contains(res.Notice, "1 条") {
+		t.Fatalf("notice 应说明仍核对了 1 条，实际 %q", res.Notice)
 	}
 }
 
@@ -116,11 +114,10 @@ func TestVerifyReportsDriftWithoutError(t *testing.T) {
 	if err != nil {
 		t.Fatalf("有漂移不等于命令失败：%v", err)
 	}
-	if res["bad"] != 1 {
-		t.Fatalf("bad 应为 1，实际 %v", res["bad"])
+	if res.Bad != 1 {
+		t.Fatalf("bad 应为 1，实际 %d", res.Bad)
 	}
-	entries, _ := res["entries"].([]map[string]any)
-	if len(entries) != 1 || entries[0]["status"] != "missing" {
-		t.Fatalf("漂移条目应为 missing：%v", res["entries"])
+	if len(res.Entries) != 1 || res.Entries[0].Status != "missing" {
+		t.Fatalf("漂移条目应为 missing：%v", res.Entries)
 	}
 }

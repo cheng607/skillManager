@@ -66,8 +66,8 @@ func TestSkillListFilters(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if all["count"] != 3 || all["total"] != 3 {
-		t.Fatalf("unfiltered count/total = %v/%v", all["count"], all["total"])
+	if all.Count != 3 || all.Total != 3 {
+		t.Fatalf("unfiltered count/total = %d/%d", all.Count, all.Total)
 	}
 
 	byGroup, _ := e.SkillListFiltered(SkillListFilter{Group: "文档"})
@@ -95,8 +95,8 @@ func TestSkillListFilters(t *testing.T) {
 		t.Fatalf("query returned %v", ids)
 	}
 	// total stays the repo size so a UI can say "3 个中的 1 个".
-	if q["total"] != 3 {
-		t.Fatalf("total = %v", q["total"])
+	if q.Total != 3 {
+		t.Fatalf("total = %d", q.Total)
 	}
 
 	none, _ := e.SkillListFiltered(SkillListFilter{State: "on", Query: "beta"})
@@ -105,12 +105,11 @@ func TestSkillListFilters(t *testing.T) {
 	}
 }
 
-func idsOf(t *testing.T, res map[string]any) []string {
+func idsOf(t *testing.T, res *SkillListOut) []string {
 	t.Helper()
-	items, _ := res["skills"].([]map[string]any)
-	out := make([]string, 0, len(items))
-	for _, it := range items {
-		out = append(out, it["id"].(string))
+	out := make([]string, 0, len(res.Skills))
+	for _, it := range res.Skills {
+		out = append(out, it.ID)
 	}
 	return out
 }
@@ -137,7 +136,7 @@ func TestDryRunWritesNothing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(groups["groups"].([]map[string]any)) != 0 {
+	if len(groups.Groups) != 0 {
 		t.Fatal("dry-run wrote a group into meta.json")
 	}
 
@@ -163,14 +162,15 @@ func TestPlanOutcomeYesApplies(t *testing.T) {
 		t.Fatal(err)
 	}
 	res, planID, _, err := e.PlanOutcome("bind", p,
-		map[string]any{"summary": p.Summary, "ops": p.Ops}, warns, false, true, false)
+		&PlanPreview{Summary: p.Summary, Ops: p.Ops}, warns, false, true, false)
 	if err != nil {
 		t.Fatalf("--yes apply failed: %v", err)
 	}
 	if planID != "" {
 		t.Fatal("--yes should not hand back a plan to apply later")
 	}
-	if res["applied"] != true || res["planId"] == nil {
+	out, ok := res.(*BindApplyOut)
+	if !ok || !out.Applied || out.PlanID == "" {
 		t.Fatalf("apply result = %#v", res)
 	}
 	link := filepath.Join(toolDir, "demo")
@@ -189,11 +189,10 @@ func TestBlockScalarSurvivesListAndShow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	items, _ := list["skills"].([]map[string]any)
-	if len(items) != 1 {
-		t.Fatalf("skills = %v", list["skills"])
+	if len(list.Skills) != 1 {
+		t.Fatalf("skills = %v", list.Skills)
 	}
-	if got := items[0]["description"]; got != "Use this when the user wants a slide deck." {
+	if got := list.Skills[0].Description; got != "Use this when the user wants a slide deck." {
 		t.Fatalf("list description = %q (block scalar was not folded)", got)
 	}
 
@@ -201,11 +200,10 @@ func TestBlockScalarSurvivesListAndShow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	fm, _ := show["frontmatter"].(map[string]string)
-	if fm["description"] != "Use this when the user wants a slide deck." {
-		t.Fatalf("show description = %q", fm["description"])
+	if got := show.Frontmatter["description"]; got != "Use this when the user wants a slide deck." {
+		t.Fatalf("show description = %q", got)
 	}
-	if warn, _ := show["warnings"].([]model.Warning); len(warn) != 0 {
-		t.Fatalf("warnings = %v", warn)
+	if len(show.Warnings) != 0 {
+		t.Fatalf("warnings = %v", show.Warnings)
 	}
 }

@@ -14,14 +14,24 @@ var (
 )
 
 // Info is the stable shape both the CLI and the shells print.
-func Info() map[string]any {
-	return map[string]any{
-		"version": Version,
-		"commit":  Commit,
-		"builtAt": BuiltAt,
-		"go":      runtime.Version(),
-		"os":      runtime.GOOS,
-		"arch":    runtime.GOARCH,
+type Info struct {
+	Version string `json:"version"`
+	Commit  string `json:"commit"`
+	BuiltAt string `json:"builtAt"`
+	Go      string `json:"go"`
+	OS      string `json:"os"`
+	Arch    string `json:"arch"`
+}
+
+// Get fills Info from the linked-in values and the running toolchain.
+func Get() Info {
+	return Info{
+		Version: Version,
+		Commit:  Commit,
+		BuiltAt: BuiltAt,
+		Go:      runtime.Version(),
+		OS:      runtime.GOOS,
+		Arch:    runtime.GOARCH,
 	}
 }
 

@@ -56,8 +56,9 @@ func TestFolderCopyImportKeepsSourceAndRecordsMode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res["mode"] != "copy" {
-		t.Fatalf("apply result mode = %v, want copy", res["mode"])
+	applied, ok := res.(*SkillAddOut)
+	if !ok || applied.Mode != "copy" {
+		t.Fatalf("apply result = %#v, want mode copy", res)
 	}
 	if _, err := os.Stat(filepath.Join(src, "SKILL.md")); err != nil {
 		t.Fatalf("copy import must leave the source alone: %v", err)
@@ -144,14 +145,14 @@ func TestDisableThenEnableRestoresProjection(t *testing.T) {
 	if !wop.IsJunction(linkPath) {
 		t.Fatal("enable did not rebuild the projection")
 	}
-	if got, _ := res["projections"].([]string); len(got) != 1 || got[0] != "t1" {
-		t.Fatalf("enable reported %v, want [t1]", res["projections"])
+	if got := res.Projections; len(got) != 1 || got[0] != "t1" {
+		t.Fatalf("enable reported %v, want [t1]", got)
 	}
 	ver, err := e.Verify("")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ver["ok"] != 1 || ver["bad"] != 0 {
+	if ver.OK != 1 || ver.Bad != 0 {
 		t.Fatalf("restored projection is not healthy: %+v", ver)
 	}
 	meta, _ = e.Store.LoadMeta(p)
@@ -197,9 +198,9 @@ func TestDoctorReportsCrossReferenceProblems(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	findings, ok := doc["checks"].([]doctorFinding)
-	if !ok {
-		t.Fatalf("doctor has no checks list: %+v", doc["checks"])
+	findings := doc.Checks
+	if findings == nil {
+		t.Fatalf("doctor has no checks list: %+v", doc)
 	}
 	got := map[codes.Code]bool{}
 	for _, f := range findings {
@@ -210,11 +211,10 @@ func TestDoctorReportsCrossReferenceProblems(t *testing.T) {
 			t.Errorf("doctor did not report %s (got %v)", want, got)
 		}
 	}
-	warns, _ := doc["warnings"].([]model.Warning)
-	if len(warns) == 0 {
+	if len(doc.Warnings) == 0 {
 		t.Fatal("doctor reported findings but no warnings")
 	}
-	if issues, _ := doc["issues"].(int); issues == 0 {
+	if doc.Issues == 0 {
 		t.Fatal("a ghost skill breaks a tool, so issues must count it")
 	}
 }

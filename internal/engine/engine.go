@@ -39,7 +39,7 @@ func errf(code codes.Code, format string, args ...any) *BizError {
 type Engine struct {
 	Store     *store.Store
 	Emit      func(string)
-	EmitEvent func(map[string]any)
+	EmitEvent func(model.Event)
 	TaskID    string
 
 	// DryRun makes every command run its real validation and operation
@@ -58,7 +58,7 @@ func New(emit func(string)) (*Engine, error) {
 	if emit == nil {
 		emit = func(string) {}
 	}
-	return &Engine{Store: s, Emit: emit, EmitEvent: func(map[string]any) {}}, nil
+	return &Engine{Store: s, Emit: emit, EmitEvent: func(model.Event) {}}, nil
 }
 
 func (e *Engine) log(msg string) {
@@ -67,12 +67,12 @@ func (e *Engine) log(msg string) {
 
 // emitEvent sends a structured NDJSON event to the shell. Shells may ignore
 // it; the single JSON result on stdout is always authoritative.
-func (e *Engine) emitEvent(ev map[string]any) {
+func (e *Engine) emitEvent(ev model.Event) {
 	if e.EmitEvent == nil {
 		return
 	}
-	if _, ok := ev["taskId"]; !ok {
-		ev["taskId"] = e.TaskID
+	if ev.TaskID == "" {
+		ev.TaskID = e.TaskID
 	}
 	e.EmitEvent(ev)
 }
@@ -80,7 +80,7 @@ func (e *Engine) emitEvent(ev map[string]any) {
 // ---------------------------------------------------------------- repo
 
 // RepoInit initializes D:/skills (or --path) without touching existing content.
-func (e *Engine) RepoInit(path string, force bool) (map[string]any, error) {
+func (e *Engine) RepoInit(path string, force bool) (*RepoInitOut, error) {
 	if strings.TrimSpace(path) == "" {
 		// Never fall back to the working directory: running this by accident in
 		// a project folder used to turn it into a repository with no prompt.
@@ -103,7 +103,7 @@ func (e *Engine) RepoInit(path string, force bool) (map[string]any, error) {
 		if err != nil {
 			return nil, err
 		}
-		return map[string]any{"path": p, "id": r.ID, "alreadyInitialized": true, "switched": switched}, nil
+		return &RepoInitOut{Path: p, ID: r.ID, AlreadyInitialized: true, Switched: &switched}, nil
 	}
 	if fi, err := os.Stat(p); err == nil && !fi.IsDir() {
 		return nil, errf(codes.Usage, "%s exists but is not a directory", p)
@@ -153,7 +153,7 @@ func (e *Engine) RepoInit(path string, force bool) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"path": p, "id": r.ID, "alreadyInitialized": false}, nil
+	return &RepoInitOut{Path: p, ID: r.ID, AlreadyInitialized: false}, nil
 }
 
 // activateRepo points config.json at an existing repository. It is a no-op when
@@ -194,7 +194,7 @@ func (e *Engine) activateRepo(p string) (bool, error) {
 }
 
 // RepoInfo reports path, skill count, byte size and ledger count.
-func (e *Engine) RepoInfo() (map[string]any, error) {
+func (e *Engine) RepoInfo() (*RepoInfoOut, error) {
 	p, err := e.Store.RepoPath()
 	if err != nil {
 		return nil, err
@@ -220,10 +220,10 @@ func (e *Engine) RepoInfo() (map[string]any, error) {
 		return nil, err
 	}
 	_, gitErr := os.Stat(filepath.Join(p, ".git"))
-	return map[string]any{
-		"path": p, "id": r.ID, "createdAt": r.CreatedAt,
-		"skillCount": len(skills), "bytes": bytes,
-		"git": gitErr == nil, "bindings": len(l.Entries),
+	return &RepoInfoOut{
+		Path: p, ID: r.ID, CreatedAt: r.CreatedAt,
+		SkillCount: len(skills), Bytes: bytes,
+		Git: gitErr == nil, Bindings: len(l.Entries),
 	}, nil
 }
 
@@ -258,13 +258,13 @@ type SkillListFilter struct {
 
 // SkillList merges the filesystem (truth of existence) with meta.json (truth
 // of metadata), auto-healing missing metadata entries.
-func (e *Engine) SkillList() (map[string]any, error) {
+func (e *Engine) SkillList() (*SkillListOut, error) {
 	return e.SkillListFiltered(SkillListFilter{})
 }
 
 // SkillListFiltered is SkillList with the CLI/UI filters applied. Filtering
 // happens after the join so `total` still reports the repo size.
-func (e *Engine) SkillListFiltered(f SkillListFilter) (map[string]any, error) {
+func (e *Engine) SkillListFiltered(f SkillListFilter) (*SkillListOut, error) {
 	p, err := e.Store.RepoPath()
 	if err != nil {
 		return nil, err
@@ -285,7 +285,7 @@ func (e *Engine) SkillListFiltered(f SkillListFilter) (map[string]any, error) {
 	// read-modify-write here used to clobber concurrent real writes (group
 	// rename, set-group, disable) that had updated meta.json in between.
 	// The heal becomes durable on the next genuine write transaction.
-	items := make([]map[string]any, 0, len(dirs))
+	items := make([]SkillRow, 0, len(dirs))
 	for _, name := range dirs {
 		m, ok := meta.Skills[name]
 		if !ok {
@@ -303,12 +303,12 @@ func (e *Engine) SkillListFiltered(f SkillListFilter) (map[string]any, error) {
 		for _, en := range bindingsOf(l, name) {
 			bindings = append(bindings, en.Tool)
 		}
-		items = append(items, map[string]any{
-			"id": name, "group": m.Group, "tags": m.Tags,
-			"enabled": m.Enabled, "source": m.Source.Type,
-			"manifest": hasManifest == nil, "addedAt": m.AddedAt,
-			"description": fm.Flat["description"], "bindings": bindings,
-			"from": m.Source.From,
+		items = append(items, SkillRow{
+			ID: name, Group: m.Group, Tags: m.Tags,
+			Enabled: m.Enabled, Source: m.Source.Type,
+			Manifest: hasManifest == nil, AddedAt: m.AddedAt,
+			Description: fm.Flat["description"], Bindings: bindings,
+			From: m.Source.From,
 		})
 	}
 	for name, m := range meta.Skills {
@@ -322,15 +322,15 @@ func (e *Engine) SkillListFiltered(f SkillListFilter) (map[string]any, error) {
 		return nil, err
 	}
 	total := len(items)
-	kept := make([]map[string]any, 0, len(items))
+	kept := make([]SkillRow, 0, len(items))
 	for _, it := range items {
 		if matchesSkillFilter(it, f, state) {
 			kept = append(kept, it)
 		}
 	}
-	res := map[string]any{"skills": kept, "count": len(kept), "total": total}
+	res := &SkillListOut{Skills: kept, Count: len(kept), Total: total}
 	if f.Group != "" || f.State != "" || f.Query != "" {
-		res["filters"] = map[string]string{"group": f.Group, "state": f.State, "q": f.Query}
+		res.Filters = &SkillListFilters{Group: f.Group, State: f.State, Q: f.Query}
 	}
 	return res, nil
 }
@@ -350,9 +350,9 @@ func normalizeState(raw string) (string, error) {
 }
 
 // matchSkillFilter applies group, state and free-text filters to one row.
-func matchesSkillFilter(it map[string]any, f SkillListFilter, state string) bool {
+func matchesSkillFilter(it SkillRow, f SkillListFilter, state string) bool {
 	if f.Group != "" {
-		group, _ := it["group"].(*string)
+		group := it.Group
 		switch strings.ToLower(strings.TrimSpace(f.Group)) {
 		case "null", "ungrouped", "", "未分组":
 			if group != nil {
@@ -367,11 +367,11 @@ func matchesSkillFilter(it map[string]any, f SkillListFilter, state string) bool
 	switch state {
 	case "":
 	case "on":
-		if it["enabled"] != true {
+		if !it.Enabled {
 			return false
 		}
 	case "off":
-		if it["enabled"] == true {
+		if it.Enabled {
 			return false
 		}
 	default:
@@ -381,17 +381,15 @@ func matchesSkillFilter(it map[string]any, f SkillListFilter, state string) bool
 	if q == "" {
 		return true
 	}
-	if strings.Contains(strings.ToLower(fmt.Sprint(it["id"])), q) {
+	if strings.Contains(strings.ToLower(it.ID), q) {
 		return true
 	}
-	if strings.Contains(strings.ToLower(fmt.Sprint(it["description"])), q) {
+	if strings.Contains(strings.ToLower(it.Description), q) {
 		return true
 	}
-	if tags, ok := it["tags"].([]string); ok {
-		for _, t := range tags {
-			if strings.Contains(strings.ToLower(t), q) {
-				return true
-			}
+	for _, t := range it.Tags {
+		if strings.Contains(strings.ToLower(t), q) {
+			return true
 		}
 	}
 	return false
@@ -466,17 +464,18 @@ func (e *Engine) SkillAddPlan(srcRaw, as string, move bool) (*model.Plan, error)
 }
 
 // SkillAddApply executes a 收编 plan and records its metadata.
-func (e *Engine) SkillAddApply(planID string) (map[string]any, error) {
+func (e *Engine) SkillAddApply(planID string) (*SkillAddOut, error) {
 	p, err := e.Store.RepoPath()
 	if err != nil {
 		return nil, err
 	}
-	plan, replay, _, err := e.planForApply(planID, "skill.add")
+	out := &SkillAddOut{}
+	plan, _, err := e.planForApply(planID, "skill.add", out)
 	if err != nil {
 		return nil, err
 	}
 	if plan == nil {
-		return replay, nil
+		return out, nil
 	}
 	name, src := plan.Payload["skill"], plan.Payload["source"]
 	lock, err := e.Store.AcquireLock("skill.add " + name)
@@ -523,9 +522,13 @@ func (e *Engine) SkillAddApply(planID string) (map[string]any, error) {
 	if mode == "" {
 		mode = "move" // plans written before copy mode existed were always moves
 	}
-	result := map[string]any{"skill": name, "path": plan.Payload["target"], "from": src, "source": srcMeta.Type, "mode": mode}
-	e.finishApply(planID, result, nil)
-	return result, nil
+	out.Skill = name
+	out.Path = plan.Payload["target"]
+	out.From = src
+	out.Source = srcMeta.Type
+	out.Mode = mode
+	e.finishApply(planID, out, nil)
+	return out, nil
 }
 
 // ---------------------------------------------------------------- tool
@@ -533,50 +536,54 @@ func (e *Engine) SkillAddApply(planID string) (map[string]any, error) {
 // ToolList reports detection status for every adapter: custom files in the
 // user dir first, then the embedded set. A custom file overrides a built-in
 // with the same id, so "editable" tells the UI which cards it may modify.
-func (e *Engine) ToolList(rescan bool) (map[string]any, error) {
+func (e *Engine) ToolList(rescan bool) (*ToolListOut, error) {
 	bindings := map[string]int{}
 	if l, err := e.Store.LoadLedger(); err == nil {
 		for _, en := range l.Entries {
 			bindings[en.Tool]++
 		}
 	}
-	items := make([]map[string]any, 0)
+	items := make([]ToolRow, 0)
 	for _, id := range adapter.All() {
 		a, err := adapter.Load(id)
 		if err != nil {
-			items = append(items, map[string]any{"id": id, "status": "unsupported", "error": err.Error()})
+			items = append(items, ToolRow{ID: id, Status: "unsupported", Error: err.Error()})
 			continue
 		}
-		base := map[string]any{
-			"id": a.ID, "name": a.Name, "source": a.Source, "adapterPath": a.Path,
-			"editable": a.Source == "custom", "method": a.Link.Preferred,
-			"marker": a.Detect.Marker, "manifest": a.Skill.Manifest,
-			"bindings": bindings[a.ID],
+		editable := a.Source == "custom"
+		n := bindings[a.ID]
+		path := a.Path
+		row := ToolRow{
+			ID: a.ID, Name: a.Name, Source: a.Source, AdapterPath: &path,
+			Editable: &editable, Method: a.Link.Preferred,
+			Marker: a.Detect.Marker, Manifest: a.Skill.Manifest,
+			Bindings: &n,
 		}
 		if err := a.Probe(); err != nil {
-			base["status"] = "notDetected"
-			base["candidates"] = a.Candidates()
-			base["error"] = err.Error()
-			items = append(items, base)
+			row.Status = "notDetected"
+			row.Candidates = a.Candidates()
+			row.Error = err.Error()
+			items = append(items, row)
 			continue
 		}
-		base["status"] = "detected"
-		base["skillsDir"] = a.SkillsDir
-		base["inUse"] = a.InUse
-		base["candidates"] = a.Candidates()
-		base["rescan"] = rescan
-		items = append(items, base)
+		inUse, rescanFlag := a.InUse, rescan
+		row.Status = "detected"
+		row.SkillsDir = a.SkillsDir
+		row.InUse = &inUse
+		row.Candidates = a.Candidates()
+		row.Rescan = &rescanFlag
+		items = append(items, row)
 	}
-	hidden := make([]map[string]any, 0)
+	hidden := make([]HiddenToolRow, 0)
 	for _, id := range adapter.HiddenIDs() {
-		it := map[string]any{"id": id}
+		it := HiddenToolRow{ID: id}
 		if a, err := adapter.Builtin(id); err == nil {
-			it["name"] = a.Name
-			it["dirs"] = a.Detect.Dirs
+			it.Name = a.Name
+			it.Dirs = a.Detect.Dirs
 		}
 		hidden = append(hidden, it)
 	}
-	return map[string]any{"tools": items, "hidden": hidden}, nil
+	return &ToolListOut{Tools: items, Hidden: hidden}, nil
 }
 
 func (e *Engine) loadTool(id string) (*adapter.Adapter, error) {
@@ -715,13 +722,14 @@ func decodeIgnore(raw string) []string {
 
 // BindApply executes a bind plan, reads back through the junction and commits
 // ledger + checkpoint only after verification passes.
-func (e *Engine) BindApply(planID string) (map[string]any, []model.Warning, error) {
-	plan, replay, replayWarnings, err := e.planForApply(planID, "bind")
+func (e *Engine) BindApply(planID string) (*BindApplyOut, []model.Warning, error) {
+	out := &BindApplyOut{}
+	plan, warns, err := e.planForApply(planID, "bind", out)
 	if err != nil {
 		return nil, nil, err
 	}
 	if plan == nil {
-		return replay, replayWarnings, nil
+		return out, warns, nil
 	}
 	repoID := ""
 	if r, err := e.Store.LoadRepo(e.mustRepoPath()); err == nil {
@@ -738,7 +746,7 @@ func (e *Engine) BindApply(planID string) (map[string]any, []model.Warning, erro
 	t := e.beginTxn("bind", planID, len(plan.Ops))
 
 	done, execErr := wop.ExecuteTracked(plan.Ops, e.log, func(i, n int, op model.WriteOp, phase string) { t.Op(i, op, phase) })
-	fail := func(stage string, cause error) (map[string]any, []model.Warning, error) {
+	fail := func(stage string, cause error) (*BindApplyOut, []model.Warning, error) {
 		return nil, nil, e.failTxn(t, done, stage, cause)
 	}
 	if execErr != nil {
@@ -817,13 +825,16 @@ func (e *Engine) BindApply(planID string) (map[string]any, []model.Warning, erro
 		return fail("bind.saveCheckpoint", err)
 	}
 	t.Done(cpID)
-	result := map[string]any{
-		"entry": entry, "checkpoint": cpID, "verified": true,
-		"readBackHash": readBack, "junction": path,
-	}
-	e.finishApply(planID, result, warnings)
-	e.Store.AppendLog(map[string]any{"event": "bind.apply", "id": planID, "entry": entry.ID, "checkpoint": cpID})
-	return result, warnings, nil
+	out.Entry = entry
+	out.Checkpoint = cpID
+	out.Verified = true
+	out.ReadBackHash = readBack
+	out.Junction = path
+	e.finishApply(planID, out, warnings)
+	e.Store.AppendLog(txnEvent{
+		Event: "bind.apply", ID: planID, Entry: entry.ID, Checkpoint: cpID,
+	})
+	return out, warnings, nil
 }
 
 // ---------------------------------------------------------------- unbind
@@ -870,13 +881,14 @@ func (e *Engine) UnbindPlan(skill, tool string) (*model.Plan, error) {
 }
 
 // UnbindApply removes the projection, verifies it is gone and commits.
-func (e *Engine) UnbindApply(planID string) (map[string]any, error) {
-	plan, replay, _, err := e.planForApply(planID, "unbind")
+func (e *Engine) UnbindApply(planID string) (*UnbindApplyOut, error) {
+	out := &UnbindApplyOut{}
+	plan, _, err := e.planForApply(planID, "unbind", out)
 	if err != nil {
 		return nil, err
 	}
 	if plan == nil {
-		return replay, nil
+		return out, nil
 	}
 	lock, err := e.Store.AcquireLock("unbind.apply " + planID)
 	if err != nil {
@@ -888,7 +900,7 @@ func (e *Engine) UnbindApply(planID string) (map[string]any, error) {
 	}
 	t := e.beginTxn("unbind", planID, len(plan.Ops))
 	done, execErr := wop.ExecuteTracked(plan.Ops, e.log, func(i, n int, op model.WriteOp, phase string) { t.Op(i, op, phase) })
-	fail := func(stage string, cause error) (map[string]any, error) {
+	fail := func(stage string, cause error) (*UnbindApplyOut, error) {
 		return nil, e.failTxn(t, done, stage, cause)
 	}
 	if execErr != nil {
@@ -932,10 +944,10 @@ func (e *Engine) UnbindApply(planID string) (map[string]any, error) {
 		return fail("unbind.saveCheckpoint", err)
 	}
 	t.Done(cpID)
-	result := map[string]any{"id": id, "path": path, "checkpoint": cpID, "verified": true}
-	e.finishApply(planID, result, nil)
-	e.Store.AppendLog(map[string]any{"event": "unbind.apply", "id": id, "checkpoint": cpID})
-	return result, nil
+	out.ID, out.Path, out.Checkpoint, out.Verified = id, path, cpID, true
+	e.finishApply(planID, out, nil)
+	e.Store.AppendLog(txnEvent{Event: "unbind.apply", ID: id, Checkpoint: cpID})
+	return out, nil
 }
 
 // ---------------------------------------------------------------- verify
@@ -949,7 +961,7 @@ func (e *Engine) UnbindApply(planID string) (map[string]any, error) {
 //
 // A tool that exists nowhere is rejected instead of returning an empty report:
 // "0 entries, ok:true" made a typo look like a clean bill of health.
-func (e *Engine) Verify(tool string) (map[string]any, error) {
+func (e *Engine) Verify(tool string) (*VerifyOut, error) {
 	tool = strings.TrimSpace(tool)
 	l, err := e.Store.LoadLedger()
 	if err != nil {
@@ -960,7 +972,7 @@ func (e *Engine) Verify(tool string) (map[string]any, error) {
 			return nil, err
 		}
 	}
-	reports := make([]map[string]any, 0)
+	reports := make([]VerifyRow, 0)
 	okCount := 0
 	for _, en := range l.Entries {
 		if tool != "" && en.Tool != tool {
@@ -996,9 +1008,9 @@ func (e *Engine) Verify(tool string) (map[string]any, error) {
 		if status == "ok" {
 			okCount++
 		}
-		reports = append(reports, map[string]any{
-			"id": en.ID, "skill": en.Skill, "tool": en.Tool,
-			"path": en.Path, "status": status, "reason": reason,
+		reports = append(reports, VerifyRow{
+			ID: en.ID, Skill: en.Skill, Tool: en.Tool,
+			Path: en.Path, Status: status, Reason: reason,
 		})
 	}
 	// Verify works off the ledger, which lives in machine state, so it can still
@@ -1010,17 +1022,17 @@ func (e *Engine) Verify(tool string) (map[string]any, error) {
 	if _, repoErr := e.Store.RepoPath(); repoErr != nil {
 		repoReady = false
 	}
-	out := map[string]any{
-		"entries": reports, "total": len(reports),
-		"ok": okCount, "bad": len(reports) - okCount,
-		"repoReady": repoReady,
+	out := &VerifyOut{
+		Entries: reports, Total: len(reports),
+		OK: okCount, Bad: len(reports) - okCount,
+		RepoReady: repoReady,
 	}
 	if !repoReady {
 		if len(reports) == 0 {
-			out["notice"] = "无法定位仓库（未初始化、已移动或配置损坏）：账本为空，本次没有可核对的记录。" +
+			out.Notice = "无法定位仓库（未初始化、已移动或配置损坏）：账本为空，本次没有可核对的记录。" +
 				"这不代表仓库健康，健康检查请用 skillm doctor。"
 		} else {
-			out["notice"] = fmt.Sprintf("无法定位仓库（未初始化、已移动或配置损坏）：仍按账本核对了 %d 条记录，"+
+			out.Notice = fmt.Sprintf("无法定位仓库（未初始化、已移动或配置损坏）：仍按账本核对了 %d 条记录，"+
 				"结果只反映磁盘现状，不代表仓库可写入。", len(reports))
 		}
 	}
@@ -1078,7 +1090,7 @@ func adapterIgnore(tool string) []string {
 }
 
 // Doctor is the read-only summary used on startup and by the health screen.
-func (e *Engine) Doctor() (map[string]any, error) {
+func (e *Engine) Doctor() (*DoctorOut, error) {
 	var warnings []model.Warning
 	repo, err := e.RepoInfo()
 	if err != nil {
@@ -1092,8 +1104,8 @@ func (e *Engine) Doctor() (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if bad, _ := ver["bad"].(int); bad > 0 {
-		warnings = append(warnings, model.Warning{Code: codes.WDrift, Msg: fmt.Sprintf("%d binding(s) drifted; run verify", bad)})
+	if ver.Bad > 0 {
+		warnings = append(warnings, model.Warning{Code: codes.WDrift, Msg: fmt.Sprintf("%d binding(s) drifted; run verify", ver.Bad)})
 	}
 	// Cross-reference checks (meta vs disk vs tool dirs vs frontmatter). These
 	// are the ones verify cannot see, and their absence used to make a broken
@@ -1113,43 +1125,38 @@ func (e *Engine) Doctor() (map[string]any, error) {
 	}
 	rec, recErr := e.RecoveryStatus()
 	if recErr == nil {
-		if n, _ := rec["count"].(int); n > 0 {
-			warnings = append(warnings, model.Warning{Code: codes.WRecoveryPending, Msg: fmt.Sprintf("%d unfinished transaction(s); run recover status", n)})
-		} else if lk, ok := rec["lock"].(*LockInfo); ok && lk != nil && !lk.Alive {
-			warnings = append(warnings, model.Warning{Code: codes.WStaleLock, Msg: fmt.Sprintf("stale lock from dead pid %d; run recover status", lk.PID)})
+		if rec.Count > 0 {
+			warnings = append(warnings, model.Warning{Code: codes.WRecoveryPending, Msg: fmt.Sprintf("%d unfinished transaction(s); run recover status", rec.Count)})
+		} else if rec.Lock != nil && !rec.Lock.Alive {
+			warnings = append(warnings, model.Warning{Code: codes.WStaleLock, Msg: fmt.Sprintf("stale lock from dead pid %d; run recover status", rec.Lock.PID)})
 		}
-		if c, _ := rec["corruptLines"].(int); c > 0 {
-			warnings = append(warnings, model.Warning{Code: codes.WLogCorrupt, Msg: fmt.Sprintf("%d unreadable audit line(s); recovery view may be incomplete", c)})
+		if rec.CorruptLines > 0 {
+			warnings = append(warnings, model.Warning{Code: codes.WLogCorrupt, Msg: fmt.Sprintf("%d unreadable audit line(s); recovery view may be incomplete", rec.CorruptLines)})
 		}
 	}
-	return map[string]any{
-		"repo": repo, "tools": tools["tools"], "verify": ver,
-		"recovery": rec, "warnings": warnings,
+	return &DoctorOut{
+		Repo: repo, Tools: tools.Tools, Verify: ver,
+		Recovery: rec, Warnings: warnings,
 		// checks is the per-item detail behind warnings; issues counts only the
 		// ones that break a tool, so the UI can show "N 项待处理" honestly.
-		"checks": findings, "issues": issues + func() int {
-			if bad, _ := ver["bad"].(int); bad > 0 {
-				return bad
-			}
-			return 0
-		}(),
+		Checks: findings, Issues: issues + ver.Bad,
 	}, nil
 }
 
 // ---------------------------------------------------------------- checkpoint
 
 // CheckpointList returns checkpoint ids newest first.
-func (e *Engine) CheckpointList() (map[string]any, error) {
+func (e *Engine) CheckpointList() (*CheckpointListOut, error) {
 	return e.CheckpointItems()
 }
 
 // CheckpointShow loads one checkpoint.
-func (e *Engine) CheckpointShow(id string) (map[string]any, error) {
+func (e *Engine) CheckpointShow(id string) (*CheckpointShowOut, error) {
 	cp, err := e.Store.LoadCheckpoint(id)
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"checkpoint": cp}, nil
+	return &CheckpointShowOut{Checkpoint: cp}, nil
 }
 
 // CheckpointRestorePlan refuses restore when the checkpoint conflicts with
@@ -1190,13 +1197,14 @@ func (e *Engine) CheckpointRestorePlan(id string) (*model.Plan, error) {
 }
 
 // CheckpointApply executes a restore plan and writes a new checkpoint.
-func (e *Engine) CheckpointApply(planID string) (map[string]any, error) {
-	plan, replay, _, err := e.planForApply(planID, "restore")
+func (e *Engine) CheckpointApply(planID string) (*CheckpointApplyOut, error) {
+	out := &CheckpointApplyOut{}
+	plan, _, err := e.planForApply(planID, "restore", out)
 	if err != nil {
 		return nil, err
 	}
 	if plan == nil {
-		return replay, nil
+		return out, nil
 	}
 	cp, err := e.Store.LoadCheckpoint(plan.Payload["checkpoint"])
 	if err != nil {
@@ -1220,7 +1228,7 @@ func (e *Engine) CheckpointApply(planID string) (map[string]any, error) {
 	}
 	t := e.beginTxn("restore", planID, len(plan.Ops))
 	done, execErr := wop.ExecuteTracked(plan.Ops, e.log, func(i, n int, op model.WriteOp, phase string) { t.Op(i, op, phase) })
-	fail := func(stage string, cause error) (map[string]any, error) {
+	fail := func(stage string, cause error) (*CheckpointApplyOut, error) {
 		return nil, e.failTxn(t, done, stage, cause)
 	}
 	if execErr != nil {
@@ -1302,10 +1310,10 @@ func (e *Engine) CheckpointApply(planID string) (map[string]any, error) {
 		return fail("restore.saveCheckpoint", err)
 	}
 	t.Done(newID)
-	result := map[string]any{"restoredFrom": cp.ID, "checkpoint": newID, "ledgerHash": lh}
-	e.finishApply(planID, result, nil)
-	e.Store.AppendLog(map[string]any{"event": "checkpoint.restore", "from": cp.ID, "checkpoint": newID})
-	return result, nil
+	out.RestoredFrom, out.Checkpoint, out.LedgerHash = cp.ID, newID, lh
+	e.finishApply(planID, out, nil)
+	e.Store.AppendLog(txnEvent{Event: "checkpoint.restore", From: cp.ID, Checkpoint: newID})
+	return out, nil
 }
 
 func (e *Engine) mustRepoPath() string {

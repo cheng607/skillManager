@@ -221,12 +221,8 @@ func doctorFindingsOf(t *testing.T, e *Engine, tool string) []codes.Code {
 	if err != nil {
 		t.Fatal(err)
 	}
-	findings, ok := doc["checks"].([]doctorFinding)
-	if !ok {
-		t.Fatalf("doctor 没有 checks 列表：%+v", doc["checks"])
-	}
 	var out []codes.Code
-	for _, f := range findings {
+	for _, f := range doc.Checks {
 		if f.Tool == tool {
 			out = append(out, f.Code)
 		}

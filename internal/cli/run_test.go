@@ -296,11 +296,11 @@ func TestRunVerifyDriftKeepsExitZero(t *testing.T) {
 func TestRunEventsMirrorEmit(t *testing.T) {
 	t.Setenv("LOCALAPPDATA", t.TempDir())
 	var out, errb bytes.Buffer
-	var events []map[string]any
+	var events []model.Event
 	code := Run([]string{"doctor"}, Options{
 		Out:  &out,
 		Err:  &errb,
-		Emit: func(ev map[string]any) { events = append(events, ev) },
+		Emit: func(ev model.Event) { events = append(events, ev) },
 	})
 	if code != engine.ExitFailure {
 		t.Fatalf("退出码 %d，期望 %d", code, engine.ExitFailure)
@@ -322,7 +322,7 @@ func TestRunEventsMirrorEmit(t *testing.T) {
 			t.Fatalf("第 %d 行没有 event 字段：%q", i+1, line)
 		}
 		// 只比对身份字段：JSON 解码会把数字变成 float64，直接比 map 会假失败。
-		if ev["event"] != events[i]["event"] || ev["taskId"] != events[i]["taskId"] {
+		if ev["event"] != events[i].Event || ev["taskId"] != events[i].TaskID {
 			t.Fatalf("第 %d 行与 Emit 的事件不是同一个：%v vs %v", i+1, ev, events[i])
 		}
 	}

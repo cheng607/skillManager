@@ -212,7 +212,11 @@ func (s *Store) LoadConsumedPlan(id string) (*model.ConsumedPlan, error) {
 // ConsumePlan atomically records the apply result and retires the live plan.
 // The receipt is written first so a crash between the two steps can still
 // report "already applied" rather than losing the outcome.
-func (s *Store) ConsumePlan(id string, result map[string]any, warnings []model.Warning) error {
+//
+// The result is a typed command result here and is stored as raw JSON: a
+// receipt has to stay readable by a later build, so the store never assumes it
+// knows the shape.
+func (s *Store) ConsumePlan(id string, result any, warnings []model.Warning) error {
 	planPath := filepath.Join(s.PlansDir, id+".json")
 	raw, err := os.ReadFile(planPath)
 	if err != nil {
@@ -222,7 +226,11 @@ func (s *Store) ConsumePlan(id string, result map[string]any, warnings []model.W
 	if err := json.Unmarshal(raw, &p); err != nil {
 		return err
 	}
-	c := model.ConsumedPlan{Plan: p, Result: result, Warnings: warnings, At: util.Now()}
+	body, err := json.Marshal(result)
+	if err != nil {
+		return err
+	}
+	c := model.ConsumedPlan{Plan: p, Result: body, Warnings: warnings, At: util.Now()}
 	if err := util.WriteJSONAtomic(filepath.Join(s.ConsumedDir, id+".json"), &c); err != nil {
 		return err
 	}

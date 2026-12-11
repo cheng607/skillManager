@@ -20,6 +20,7 @@ import (
 
 	"skillm/internal/cli"
 	"skillm/internal/codes"
+	"skillm/internal/model"
 )
 
 //go:embed all:web
@@ -29,11 +30,17 @@ var assets embed.FS
 type App struct {
 	ctx    context.Context
 	mu     sync.Mutex
-	events map[string][]map[string]any
+	events map[string][]model.Event
 }
 
 // Exec runs one action in this process and returns its single JSON result.
 // Business errors stay in the result envelope (ok:false) rather than Go error.
+//
+// The return type stays a map on purpose: this is the Wails bridge, and every
+// command contributes a different set of top-level keys to the same envelope.
+// Typed results end at internal/cli (see internal/engine/out.go); past this
+// point the payload is JSON in transit, and the frontend, not this file,
+// decides what a field means.
 func (a *App) Exec(argv []string) (map[string]any, error) {
 	if len(argv) == 0 {
 		return nil, fmt.Errorf("argv is required")
@@ -41,7 +48,7 @@ func (a *App) Exec(argv []string) (map[string]any, error) {
 	args := append(append([]string{}, argv...), "--json")
 
 	var stdout, stderr bytes.Buffer
-	emit := func(ev map[string]any) {
+	emit := func(ev model.Event) {
 		a.remember(ev)
 		if a.ctx != nil {
 			wailsruntime.EventsEmit(a.ctx, "skillm:event", ev)
@@ -68,15 +75,15 @@ func (a *App) Exec(argv []string) (map[string]any, error) {
 }
 
 // remember buffers recent events per task so a late-attaching UI can catch up.
-func (a *App) remember(ev map[string]any) {
-	tid, _ := ev["taskId"].(string)
+func (a *App) remember(ev model.Event) {
+	tid := ev.TaskID
 	if tid == "" {
 		return
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.events == nil {
-		a.events = map[string][]map[string]any{}
+		a.events = map[string][]model.Event{}
 	}
 	a.events[tid] = append(a.events[tid], ev)
 	if len(a.events[tid]) > 400 {
@@ -98,14 +105,14 @@ func (a *App) remember(ev map[string]any) {
 
 // Subscribe returns buffered structured events for one task, so the UI can
 // catch up if it attached after an event fired.
-func (a *App) Subscribe(taskID string) []map[string]any {
+func (a *App) Subscribe(taskID string) []model.Event {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.events == nil {
-		return []map[string]any{}
+		return []model.Event{}
 	}
 	evs := a.events[taskID]
-	out := make([]map[string]any, len(evs))
+	out := make([]model.Event, len(evs))
 	copy(out, evs)
 	return out
 }

@@ -1,7 +1,11 @@
 // Package model defines every on-disk structure shared by the core commands.
 package model
 
-import "skillm/internal/codes"
+import (
+	"encoding/json"
+
+	"skillm/internal/codes"
+)
 
 // Repo is .skillm/repo.json — repository identity that travels with the repo.
 type Repo struct {
@@ -143,21 +147,27 @@ type Plan struct {
 
 // ConsumedPlan is the receipt kept after a successful apply. Re-applying the
 // same plan returns this result instead of E_PLAN_STALE.
+//
+// Result holds whatever the command produced, which is a concrete typed struct
+// at write time and a generic map after a restart: a receipt has to stay
+// readable across builds, so the writer must not assume today's shape survives.
 type ConsumedPlan struct {
-	Plan     Plan           `json:"plan"`
-	Result   map[string]any `json:"result,omitempty"`
-	Warnings []Warning      `json:"warnings,omitempty"`
-	At       string         `json:"at"`
+	Plan     Plan            `json:"plan"`
+	Result   json.RawMessage `json:"result,omitempty"`
+	Warnings []Warning       `json:"warnings,omitempty"`
+	At       string          `json:"at"`
 }
 
-// Result is the unified CLI response envelope.
+// Result is the unified CLI response envelope. Data is the command's own typed
+// result; it is `any` only because each command has its own shape, not because
+// the shape is unknown at the point it is produced.
 type Result struct {
-	OK       bool           `json:"ok"`
-	Data     map[string]any `json:"data,omitempty"`
-	Warnings []Warning      `json:"warnings,omitempty"`
-	PlanID   string         `json:"planId,omitempty"`
-	TaskID   string         `json:"taskId,omitempty"`
-	Error    *ErrorInfo     `json:"error,omitempty"`
+	OK       bool       `json:"ok"`
+	Data     any        `json:"data,omitempty"`
+	Warnings []Warning  `json:"warnings,omitempty"`
+	PlanID   string     `json:"planId,omitempty"`
+	TaskID   string     `json:"taskId,omitempty"`
+	Error    *ErrorInfo `json:"error,omitempty"`
 }
 
 // Warning is non-blocking; it never triggers a rollback.

@@ -158,26 +158,26 @@ func TestInverseOpsReversesOrder(t *testing.T) {
 func TestRecoveryStatusReadsAuditLog(t *testing.T) {
 	e, _ := testEngine(t)
 	at := time.Now().Format(time.RFC3339)
-	e.Store.AppendLog(map[string]any{"event": "txn.start", "txn": "t1", "kind": "bind", "plan": "p1", "total": 2, "at": at})
-	e.Store.AppendLog(map[string]any{"event": "txn.op", "txn": "t1", "index": 0, "phase": "done", "op": "link.create", "at": at})
-	e.Store.AppendLog(map[string]any{"event": "txn.op", "txn": "t1", "index": 1, "phase": "begin", "op": "link.create", "at": at})
+	e.Store.AppendLog(txnEvent{Event: "txn.start", Txn: "t1", Kind: "bind", Plan: "p1", Total: 2, At: at})
+	e.Store.AppendLog(txnEvent{Event: "txn.op", Txn: "t1", Index: 0, Phase: "done", Op: "link.create", At: at})
+	e.Store.AppendLog(txnEvent{Event: "txn.op", Txn: "t1", Index: 1, Phase: "begin", Op: "link.create", At: at})
 
 	st, err := e.RecoveryStatus()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if st["count"] != 1 {
-		t.Fatalf("expected 1 pending transaction, got %v", st["count"])
+	if st.Count != 1 {
+		t.Fatalf("expected 1 pending transaction, got %d", st.Count)
 	}
-	p := st["pending"].([]PendingTxn)[0]
+	p := st.Pending[0]
 	if len(p.Done) != 1 || p.Done[0] != 0 || p.InFlight != 1 {
 		t.Fatalf("wrong partial state: %+v", p)
 	}
 
-	e.Store.AppendLog(map[string]any{"event": "txn.keep", "txn": "t1", "at": at})
+	e.Store.AppendLog(txnEvent{Event: "txn.keep", Txn: "t1", At: at})
 	st, _ = e.RecoveryStatus()
-	if st["count"] != 0 {
-		t.Fatalf("terminal event did not clear pending state: %v", st["count"])
+	if st.Count != 0 {
+		t.Fatalf("terminal event did not clear pending state: %d", st.Count)
 	}
 }
 
@@ -219,7 +219,7 @@ func TestFailTxnRollsBackAndDoesNotBlockLaterWrites(t *testing.T) {
 		t.Fatalf("applied operations were not rolled back: %v", err)
 	}
 	st, _ := e.RecoveryStatus()
-	if st["count"] != 0 {
+	if st.Count != 0 {
 		t.Fatalf("failure left a phantom pending transaction: %v", st)
 	}
 }
@@ -239,7 +239,7 @@ func TestRepeatedApplyReplaysReceipt(t *testing.T) {
 	if err != nil {
 		t.Fatalf("repeat apply should be idempotent: %v", err)
 	}
-	if second["alreadyApplied"] != true {
+	if replayed, ok := second.(*SkillAddOut); !ok || !replayed.AlreadyApplied {
 		t.Fatalf("expected replay flag, got %+v", second)
 	}
 	if _, statErr := os.Stat(filepath.Join(repo, "demo", "SKILL.md")); statErr != nil {
@@ -295,7 +295,7 @@ func TestPlanCancelRemovesSubPlans(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res["removed"] != 2 {
+	if res.Removed != 2 {
 		t.Fatalf("expected parent + sub plan removed, got %+v", res)
 	}
 	for _, id := range append(subs, plan.ID) {
@@ -335,7 +335,7 @@ func TestBuiltinAdapterRemoveDisconnectsAndRestores(t *testing.T) {
 	if err != nil {
 		t.Fatalf("remove builtin: %v", err)
 	}
-	if res["kind"] != "builtin" || res["restorable"] != true || res["projections"] != 1 {
+	if res.Kind != "builtin" || !res.Restorable || res.Projections != 1 {
 		t.Fatalf("unexpected result: %+v", res)
 	}
 	if wop.IsJunction(linkPath) {
@@ -356,8 +356,8 @@ func TestBuiltinAdapterRemoveDisconnectsAndRestores(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(hidden["hidden"].([]map[string]any)) != 1 {
-		t.Fatalf("expected one hidden adapter, got %+v", hidden["hidden"])
+	if len(hidden.Hidden) != 1 {
+		t.Fatalf("expected one hidden adapter, got %+v", hidden.Hidden)
 	}
 
 	if _, err := e.AdapterRestore("workbuddy"); err != nil {

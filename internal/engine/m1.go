@@ -21,7 +21,7 @@ import (
 )
 
 // GroupList returns user-defined groups with live member counts.
-func (e *Engine) GroupList() (map[string]any, error) {
+func (e *Engine) GroupList() (*GroupListOut, error) {
 	p, err := e.Store.RepoPath()
 	if err != nil {
 		return nil, err
@@ -33,24 +33,22 @@ func (e *Engine) GroupList() (map[string]any, error) {
 	return groupListOf(meta), nil
 }
 
-func groupListOf(meta *model.Meta) map[string]any {
+func groupListOf(meta *model.Meta) *GroupListOut {
 	counts := map[string]int{}
 	for _, m := range meta.Skills {
 		if m.Group != nil {
 			counts[*m.Group]++
 		}
 	}
-	items := make([]map[string]any, 0, len(meta.Groups))
+	items := make([]GroupRow, 0, len(meta.Groups))
 	for _, g := range meta.Groups {
-		items = append(items, map[string]any{
-			"name": g.Name, "color": g.Color, "order": g.Order,
-			"count": counts[g.Name],
+		items = append(items, GroupRow{
+			Name: g.Name, Color: g.Color, Order: g.Order,
+			Count: counts[g.Name],
 		})
 	}
-	sort.Slice(items, func(i, j int) bool {
-		return items[i]["order"].(int) < items[j]["order"].(int)
-	})
-	return map[string]any{"groups": items, "ungrouped": countUngrouped(meta)}
+	sort.Slice(items, func(i, j int) bool { return items[i].Order < items[j].Order })
+	return &GroupListOut{Groups: items, Ungrouped: countUngrouped(meta)}
 }
 
 func countUngrouped(meta *model.Meta) int {
@@ -63,7 +61,7 @@ func countUngrouped(meta *model.Meta) int {
 	return n
 }
 
-func (e *Engine) mutateGroups(fn func(*model.Meta) error) (map[string]any, error) {
+func (e *Engine) mutateGroups(fn func(*model.Meta) error) (*GroupListOut, error) {
 	// Keep the mutated copy so a dry-run can report the groups it would have
 	// produced instead of re-reading the (untouched) file.
 	var after *model.Meta
@@ -78,15 +76,13 @@ func (e *Engine) mutateGroups(fn func(*model.Meta) error) (map[string]any, error
 		return nil, err
 	}
 	if e.DryRun && after != nil {
-		res := groupListOf(after)
-		res["dryRun"] = true
-		return res, nil
+		return groupListOf(after), nil
 	}
 	return e.GroupList()
 }
 
 // GroupCreate adds a group; empty/duplicate/reserved names are rejected.
-func (e *Engine) GroupCreate(name, color string) (map[string]any, error) {
+func (e *Engine) GroupCreate(name, color string) (*GroupListOut, error) {
 	name = strings.TrimSpace(name)
 	if name == "" || name == "未分组" {
 		return nil, errf(codes.Usage, "group name is empty or reserved")
@@ -112,7 +108,7 @@ func (e *Engine) GroupCreate(name, color string) (map[string]any, error) {
 }
 
 // GroupRename updates a group and migrates every member's group field.
-func (e *Engine) GroupRename(oldName, newName, color string) (map[string]any, error) {
+func (e *Engine) GroupRename(oldName, newName, color string) (*GroupListOut, error) {
 	newName = strings.TrimSpace(newName)
 	if newName == "" || newName == "未分组" {
 		return nil, errf(codes.Usage, "group name is empty or reserved")
@@ -145,7 +141,7 @@ func (e *Engine) GroupRename(oldName, newName, color string) (map[string]any, er
 }
 
 // GroupDelete removes a group; members return to 未分组 without data loss.
-func (e *Engine) GroupDelete(name string) (map[string]any, error) {
+func (e *Engine) GroupDelete(name string) (*GroupListOut, error) {
 	res, err := e.mutateGroups(func(meta *model.Meta) error {
 		kept := meta.Groups[:0]
 		found := false
@@ -175,7 +171,7 @@ func (e *Engine) GroupDelete(name string) (map[string]any, error) {
 }
 
 // GroupReorder accepts an ordered list of group names.
-func (e *Engine) GroupReorder(names []string) (map[string]any, error) {
+func (e *Engine) GroupReorder(names []string) (*GroupListOut, error) {
 	return e.mutateGroups(func(meta *model.Meta) error {
 		pos := map[string]int{}
 		for i, n := range names {
@@ -194,7 +190,7 @@ func (e *Engine) GroupReorder(names []string) (map[string]any, error) {
 }
 
 // SkillSetGroup assigns one skill to a group (nil = 未分组).
-func (e *Engine) SkillSetGroup(id string, group *string) (map[string]any, error) {
+func (e *Engine) SkillSetGroup(id string, group *string) (*SkillSetGroupOut, error) {
 	if _, err := e.mutateMeta("skill.set-group", "设置 "+id+" 的分组", func(meta *model.Meta) error {
 		m, ok := meta.Skills[id]
 		if !ok {
@@ -217,7 +213,7 @@ func (e *Engine) SkillSetGroup(id string, group *string) (map[string]any, error)
 	}); err != nil {
 		return nil, err
 	}
-	return map[string]any{"id": id, "group": group}, nil
+	return &SkillSetGroupOut{ID: id, Group: group}, nil
 }
 
 // SkillEnable toggles the global enabled flag. Both directions change the disk,
@@ -227,7 +223,7 @@ func (e *Engine) SkillSetGroup(id string, group *string) (map[string]any, error)
 //     survives the removed ledger rows.
 //   - enable rebuilds exactly those projections and verifies them read-back,
 //     because "enabled" with no junction means the tools still cannot see it.
-func (e *Engine) SkillEnable(id string, enabled bool) (map[string]any, error) {
+func (e *Engine) SkillEnable(id string, enabled bool) (*SkillEnableOut, error) {
 	if enabled {
 		return e.skillRestoreProjections(id)
 	}
@@ -315,16 +311,16 @@ func (e *Engine) SkillEnable(id string, enabled bool) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"id": id, "enabled": false, "projections": bindings, "checkpoint": checkpoint}, nil
+	return &SkillEnableOut{ID: id, Enabled: false, Projections: bindings, Checkpoint: checkpoint}, nil
 }
 
 // skillRestoreProjections re-creates the junctions recorded in
 // meta.PausedTools. Tools that no longer resolve are reported instead of
 // failing the whole restore: a deleted adapter must not make a skill
 // permanently unenablable.
-func (e *Engine) skillRestoreProjections(id string) (map[string]any, error) {
+func (e *Engine) skillRestoreProjections(id string) (*SkillEnableOut, error) {
 	restored := []string{}
-	skipped := []map[string]string{}
+	skipped := []SkipEntry{}
 	already := []string{}
 	checkpoint, err := e.applyImmediate("skill.enable", "启用 "+id+" 并重建投影", func(backupDir string) ([]model.WriteOp, error) {
 		p, err := e.Store.RepoPath()
@@ -354,7 +350,7 @@ func (e *Engine) skillRestoreProjections(id string) (map[string]any, error) {
 		for _, tool := range m.PausedTools {
 			a, aerr := e.loadTool(tool)
 			if aerr != nil {
-				skipped = append(skipped, map[string]string{"tool": tool, "reason": aerr.Error()})
+				skipped = append(skipped, SkipEntry{Tool: tool, Reason: aerr.Error()})
 				continue
 			}
 			linkPath := filepath.Join(a.SkillsDir, id)
@@ -370,8 +366,8 @@ func (e *Engine) skillRestoreProjections(id string) (map[string]any, error) {
 				if wop.IsJunction(linkPath) && terr == nil && util.SamePath(t, dir) {
 					already = append(already, tool)
 				} else {
-					skipped = append(skipped, map[string]string{
-						"tool": tool, "reason": linkPath + " 已被占用，未改动",
+					skipped = append(skipped, SkipEntry{
+						Tool: tool, Reason: linkPath + " 已被占用，未改动",
 					})
 					continue
 				}
@@ -404,7 +400,7 @@ func (e *Engine) skillRestoreProjections(id string) (map[string]any, error) {
 		// instead of silently forgetting those tools.
 		pending := make([]string, 0, len(skipped))
 		for _, s := range skipped {
-			pending = append(pending, s["tool"])
+			pending = append(pending, s.Tool)
 		}
 		if len(pending) == 0 {
 			m.PausedTools = nil
@@ -457,17 +453,17 @@ func (e *Engine) skillRestoreProjections(id string) (map[string]any, error) {
 		return nil, err
 	}
 	for _, s := range skipped {
-		e.log("warn: 投影跳过 " + s["tool"] + ": " + s["reason"])
+		e.log("warn: 投影跳过 " + s.Tool + ": " + s.Reason)
 	}
-	return map[string]any{
-		"id": id, "enabled": true, "projections": restored,
-		"alreadyProjected": already, "skipped": skipped,
-		"checkpoint": checkpoint,
+	return &SkillEnableOut{
+		ID: id, Enabled: true, Projections: restored,
+		AlreadyProjected: &already, Skipped: &skipped,
+		Checkpoint: checkpoint,
 	}, nil
 }
 
 // SkillShow returns frontmatter, a shallow file tree and the content hash.
-func (e *Engine) SkillShow(id string) (map[string]any, error) {
+func (e *Engine) SkillShow(id string) (*SkillShowOut, error) {
 	p, err := e.Store.RepoPath()
 	if err != nil {
 		return nil, err
@@ -504,10 +500,10 @@ func (e *Engine) SkillShow(id string) (map[string]any, error) {
 	for _, en := range bindingsOf(l, id) {
 		bindings = append(bindings, en)
 	}
-	return map[string]any{
-		"id": id, "meta": m, "frontmatter": fm.Flat, "frontmatterTree": fm.Tree,
-		"files": files, "contentHash": ch, "bindings": bindings,
-		"warnings": fm.Warnings,
+	return &SkillShowOut{
+		ID: id, Meta: m, Frontmatter: fm.Flat, FrontmatterTree: fm.Tree,
+		Files: files, ContentHash: ch, Bindings: bindings,
+		Warnings: fm.Warnings,
 	}, nil
 }
 
@@ -535,7 +531,7 @@ func validSkillName(name string) error {
 // name and desc are user input, so both are emitted through frontmatter.Scalar:
 // a desc containing a newline (or a "---" line) must stay a description instead
 // of re-declaring frontmatter keys.
-func (e *Engine) SkillNew(name, desc string) (map[string]any, error) {
+func (e *Engine) SkillNew(name, desc string) (*SkillNewOut, error) {
 	name = frontmatter.Clean(strings.TrimSpace(name))
 	if err := validSkillName(name); err != nil {
 		return nil, err
@@ -598,7 +594,7 @@ func (e *Engine) SkillNew(name, desc string) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"id": name, "path": dir}, nil
+	return &SkillNewOut{ID: name, Path: dir}, nil
 }
 
 // SkillRemovePlan moves the folder into a backup directory instead of deleting
@@ -640,13 +636,14 @@ func (e *Engine) SkillRemovePlan(id string) (*model.Plan, error) {
 }
 
 // SkillRemoveApply executes the move and records the checkpoint.
-func (e *Engine) SkillRemoveApply(planID string) (map[string]any, error) {
-	plan, replay, _, err := e.planForApply(planID, "skill.remove")
+func (e *Engine) SkillRemoveApply(planID string) (*SkillRemoveOut, error) {
+	out := &SkillRemoveOut{}
+	plan, _, err := e.planForApply(planID, "skill.remove", out)
 	if err != nil {
 		return nil, err
 	}
 	if plan == nil {
-		return replay, nil
+		return out, nil
 	}
 	p, err := e.Store.RepoPath()
 	if err != nil {
@@ -665,7 +662,7 @@ func (e *Engine) SkillRemoveApply(planID string) (map[string]any, error) {
 	}
 	t := e.beginTxn("skill.remove", planID, len(plan.Ops))
 	done, execErr := wop.ExecuteTracked(plan.Ops, e.log, func(i, n int, op model.WriteOp, phase string) { t.Op(i, op, phase) })
-	fail := func(stage string, cause error) (map[string]any, error) {
+	fail := func(stage string, cause error) (*SkillRemoveOut, error) {
 		return nil, e.failTxn(t, done, stage, cause)
 	}
 	if execErr != nil {
@@ -700,25 +697,22 @@ func (e *Engine) SkillRemoveApply(planID string) (map[string]any, error) {
 		return fail("skill.remove.saveCheckpoint", err)
 	}
 	t.Done(cp.ID)
-	result := map[string]any{
-		"skill": plan.Payload["skill"], "movedTo": plan.Ops[0].Target,
-		"checkpoint": cp.ID,
-	}
-	e.finishApply(planID, result, nil)
-	return result, nil
+	out.Skill, out.MovedTo, out.Checkpoint = plan.Payload["skill"], plan.Ops[0].Target, cp.ID
+	e.finishApply(planID, out, nil)
+	return out, nil
 }
 
 // SkillApply dispatches a skill.* plan to its matching executor.
-func (e *Engine) SkillApply(planID string) (map[string]any, error) {
-	p, replay, _, err := e.planForApply(planID, "skill.add")
-	if err == nil && p == nil {
-		return replay, nil
-	}
-	if err != nil {
-		// The plan may be a skill.remove; let the executor decide.
-		p2, replay2, _, err2 := e.planForApply(planID, "skill.remove")
-		if err2 == nil && p2 == nil {
-			return replay2, nil
+func (e *Engine) SkillApply(planID string) (any, error) {
+	// A live plan is not there; a receipt knows which kind it was, so ask it
+	// instead of replaying the same id as skill.add first and skill.remove
+	// second (which decoded the same receipt into two different shapes).
+	if c, cerr := e.Store.LoadConsumedPlan(planID); cerr == nil {
+		switch c.Plan.Kind {
+		case "skill.add":
+			return e.SkillAddApply(planID)
+		case "skill.remove":
+			return e.SkillRemoveApply(planID)
 		}
 	}
 	live, err := e.Store.LoadPlan(planID)
@@ -737,7 +731,7 @@ func (e *Engine) SkillApply(planID string) (map[string]any, error) {
 
 // ToolScan lists skill-looking directories inside a tool's skills dir and
 // marks which ones already exist in the repo. Used by the 收编 entry.
-func (e *Engine) ToolScan(tool string) (map[string]any, error) {
+func (e *Engine) ToolScan(tool string) (*ToolScanOut, error) {
 	a, err := e.loadTool(tool)
 	if err != nil {
 		return nil, err
@@ -750,7 +744,7 @@ func (e *Engine) ToolScan(tool string) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	items := make([]map[string]any, 0)
+	items := make([]ScanItem, 0)
 	for _, en := range entries {
 		name := en.Name()
 		if strings.HasPrefix(name, ".") {
@@ -762,17 +756,14 @@ func (e *Engine) ToolScan(tool string) (map[string]any, error) {
 		}
 		_, inRepoErr := os.Stat(filepath.Join(p, name))
 		link := wop.IsJunction(dir)
-		items = append(items, map[string]any{
-			"name": name, "path": dir,
-			"inRepo": inRepoErr == nil, "junction": link,
-			"target": func() string {
-				if link {
-					t, _ := wop.ReadTarget(dir)
-					return t
-				}
-				return ""
-			}(),
-		})
+		item := ScanItem{
+			Name: name, Path: dir,
+			InRepo: inRepoErr == nil, Junction: link,
+		}
+		if link {
+			item.Target, _ = wop.ReadTarget(dir)
+		}
+		items = append(items, item)
 	}
-	return map[string]any{"tool": tool, "skillsDir": a.SkillsDir, "items": items}, nil
+	return &ToolScanOut{Tool: tool, SkillsDir: a.SkillsDir, Items: items}, nil
 }

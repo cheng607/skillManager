@@ -13,7 +13,7 @@ import (
 // PlanCancel drops a plan and every sub-plan it owns. A missing plan is only
 // tolerated when an id was actually given — there is nothing left to cancel —
 // but an empty id is a usage error, not a silent success.
-func (e *Engine) PlanCancel(planID string) (map[string]any, error) {
+func (e *Engine) PlanCancel(planID string) (*PlanCancelOut, error) {
 	planID = strings.TrimSpace(planID)
 	if planID == "" {
 		return nil, errf(codes.Usage, "plan cancel 需要 --plan <id>")
@@ -49,15 +49,13 @@ func (e *Engine) PlanCancel(planID string) (map[string]any, error) {
 		}
 		removed++
 	}
-	e.Store.AppendLog(map[string]any{
-		"event": "plan.cancel", "plan": planID, "removed": removed,
-	})
-	return map[string]any{"cancelled": planID, "removed": removed}, nil
+	e.Store.AppendLog(txnEvent{Event: "plan.cancel", Plan: planID, Removed: removed})
+	return &PlanCancelOut{Cancelled: planID, Removed: removed}, nil
 }
 
 // PlanList returns live preview ids so stale plans can be inspected and
 // cancelled instead of accumulating unnoticed in the state directory.
-func (e *Engine) PlanList() (map[string]any, error) {
+func (e *Engine) PlanList() (*PlanListOut, error) {
 	entries, err := os.ReadDir(e.Store.PlansDir)
 	if err != nil {
 		return nil, err
@@ -71,5 +69,5 @@ func (e *Engine) PlanList() (map[string]any, error) {
 	if ids == nil {
 		ids = []string{}
 	}
-	return map[string]any{"plans": ids, "count": len(ids)}, nil
+	return &PlanListOut{Plans: ids, Count: len(ids)}, nil
 }

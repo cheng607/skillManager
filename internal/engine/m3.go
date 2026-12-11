@@ -157,57 +157,57 @@ func (e *Engine) inverseOps(cp *model.Checkpoint) ([]model.WriteOp, error) {
 	return inverse, nil
 }
 
-func describeOp(op model.WriteOp) map[string]any {
-	c := map[string]any{"op": op.Op, "path": op.Path, "target": op.Target, "note": op.Note}
+func describeOp(op model.WriteOp) OpChange {
+	c := OpChange{Op: op.Op, Path: op.Path, Target: op.Target, Note: op.Note}
 	switch op.Op {
 	case "link.create":
-		c["label"], c["before"], c["after"] = "建立链接", "（无链接）", op.Path+"  →  "+op.Target
+		c.Label, c.Before, c.After = "建立链接", "（无链接）", op.Path+"  →  "+op.Target
 	case "link.remove":
-		c["label"], c["before"], c["after"] = "断开链接", op.Path+"  →  "+op.Target, "（无链接）"
+		c.Label, c.Before, c.After = "断开链接", op.Path+"  →  "+op.Target, "（无链接）"
 	case "rename", "dir.move":
-		c["label"], c["before"], c["after"] = "移动目录", op.Path, op.Target
+		c.Label, c.Before, c.After = "移动目录", op.Path, op.Target
 	case "dir.copy":
-		c["label"], c["before"], c["after"] = "复制目录", op.Path, op.Target
+		c.Label, c.Before, c.After = "复制目录", op.Path, op.Target
 	case "mkdir":
-		c["label"], c["before"], c["after"] = "创建目录", "（不存在）", op.Path
+		c.Label, c.Before, c.After = "创建目录", "（不存在）", op.Path
 	case "file.remove":
-		c["label"], c["before"], c["after"] = "删除文件", op.Path, "（已删除）"
+		c.Label, c.Before, c.After = "删除文件", op.Path, "（已删除）"
 	case "dir.remove.empty":
-		c["label"], c["before"], c["after"] = "删除空目录", op.Path, "（已删除）"
+		c.Label, c.Before, c.After = "删除空目录", op.Path, "（已删除）"
 	case "file.write":
-		c["label"], c["before"], c["after"] = "写入文件", "（原内容已备份）", op.Note
+		c.Label, c.Before, c.After = "写入文件", "（原内容已备份）", op.Note
 	default:
-		c["label"] = op.Op
+		c.Label = op.Op
 	}
 	return c
 }
 
 // CheckpointItems returns checkpoints newest first with enough metadata for a
 // history view, without making the GUI load every file separately.
-func (e *Engine) CheckpointItems() (map[string]any, error) {
+func (e *Engine) CheckpointItems() (*CheckpointListOut, error) {
 	ids, err := e.Store.CheckpointPaths()
 	if err != nil {
 		return nil, err
 	}
-	items := make([]map[string]any, 0, len(ids))
+	items := make([]CheckpointRow, 0, len(ids))
 	for _, id := range ids {
 		cp, err := e.Store.LoadCheckpoint(id)
 		if err != nil {
 			continue
 		}
-		items = append(items, map[string]any{
-			"id": cp.ID, "at": cp.At, "summary": cp.Summary,
-			"action": cp.Payload["action"], "ops": len(cp.Forward),
-			"restoredFrom": cp.Payload["restoredFrom"],
+		items = append(items, CheckpointRow{
+			ID: cp.ID, At: cp.At, Summary: cp.Summary,
+			Action: cp.Payload["action"], Ops: len(cp.Forward),
+			RestoredFrom: cp.Payload["restoredFrom"],
 		})
 	}
-	return map[string]any{"checkpoints": ids, "items": items, "count": len(items)}, nil
+	return &CheckpointListOut{Checkpoints: ids, Items: items, Count: len(items)}, nil
 }
 
 // CheckpointDiff shows what a checkpoint did and whether it can be restored
 // right now. Both the ledger and the disk are checked; reasons are returned
 // instead of an error so the GUI can render a conflict panel.
-func (e *Engine) CheckpointDiff(id string) (map[string]any, error) {
+func (e *Engine) CheckpointDiff(id string) (*CheckpointDiffOut, error) {
 	cp, err := e.Store.LoadCheckpoint(id)
 	if err != nil {
 		return nil, err
@@ -218,7 +218,7 @@ func (e *Engine) CheckpointDiff(id string) (map[string]any, error) {
 	}
 	current, _ := util.HashJSON(l)
 	conflicts := e.checkpointConflicts(cp, l)
-	changes := make([]map[string]any, 0, len(cp.Forward))
+	changes := make([]OpChange, 0, len(cp.Forward))
 	for _, op := range cp.Forward {
 		changes = append(changes, describeOp(op))
 	}
@@ -229,14 +229,15 @@ func (e *Engine) CheckpointDiff(id string) (map[string]any, error) {
 			return nil, err
 		}
 	}
-	return map[string]any{
-		"id": cp.ID, "at": cp.At, "summary": cp.Summary,
-		"action":  cp.Payload["action"],
-		"changes": changes, "restoreOps": restoreOps,
-		"conflicts": conflicts, "restorable": len(conflicts) == 0,
-		"ledger": map[string]any{
-			"current": current, "expected": cp.PostState.LedgerHash,
-			"match": current == cp.PostState.LedgerHash,
+	return &CheckpointDiffOut{
+		ID: cp.ID, At: cp.At, Summary: cp.Summary,
+		Action:     cp.Payload["action"],
+		Changes:    changes,
+		RestoreOps: restoreOps,
+		Conflicts:  conflicts, Restorable: len(conflicts) == 0,
+		Ledger: LedgerMatch{
+			Current: current, Expected: cp.PostState.LedgerHash,
+			Match: current == cp.PostState.LedgerHash,
 		},
 	}, nil
 }
@@ -393,7 +394,7 @@ func (e *Engine) SkillGitPlan(rawURL, as, ref string) (*model.Plan, error) {
 
 // SkillUpstream compares the recorded source commit with the current remote
 // HEAD and reports local content changes since import.
-func (e *Engine) SkillUpstream(id string) (map[string]any, error) {
+func (e *Engine) SkillUpstream(id string) (*SkillUpstreamOut, error) {
 	if _, err := exec.LookPath("git"); err != nil {
 		return nil, errf(codes.GitMissing, "git executable not found in PATH")
 	}
@@ -458,20 +459,18 @@ func (e *Engine) SkillUpstream(id string) (map[string]any, error) {
 	default:
 		status = "upstream-changed"
 	}
-	return map[string]any{
-		"id": id, "from": m.Source.From, "ref": ref, "localRef": localRef,
-		"remoteRef":   remoteRef,
-		"refMismatch": refMismatch,
-		"localCommit": localCommit, "remoteCommit": remoteCommit,
-		"importCommit":  m.Source.Commit,
-		"status":        status,
-		"localModified": hashErr == nil && m.Source.ImportHash != "" && curHash != m.Source.ImportHash,
-		"currentHash":   curHash, "importHash": m.Source.ImportHash,
-		"remoteError": func() string {
-			if remoteErr != nil {
-				return remoteErr.Error()
-			}
-			return ""
-		}(),
-	}, nil
+	out := &SkillUpstreamOut{
+		ID: id, From: m.Source.From, Ref: ref, LocalRef: localRef,
+		RemoteRef:   remoteRef,
+		RefMismatch: refMismatch,
+		LocalCommit: localCommit, RemoteCommit: remoteCommit,
+		ImportCommit:  m.Source.Commit,
+		Status:        status,
+		LocalModified: hashErr == nil && m.Source.ImportHash != "" && curHash != m.Source.ImportHash,
+		CurrentHash:   curHash, ImportHash: m.Source.ImportHash,
+	}
+	if remoteErr != nil {
+		out.RemoteError = remoteErr.Error()
+	}
+	return out, nil
 }

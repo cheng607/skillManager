@@ -198,16 +198,16 @@ func (e *Engine) RepoMovePlan(toRaw string) (*model.Plan, []model.Warning, error
 // RepoMoveApply executes a repo.move plan with a two-phase transaction.
 // deleteOld is an explicit confirmation; without it the old repository is
 // left untouched as a safety net.
-func (e *Engine) RepoMoveApply(planID string, deleteOld bool) (map[string]any, []model.Warning, error) {
-	plan, replay, replayWarnings, err := e.planForApply(planID, "repo.move")
+func (e *Engine) RepoMoveApply(planID string, deleteOld bool) (*RepoMoveOut, []model.Warning, error) {
+	out := &RepoMoveOut{}
+	plan, warns, err := e.planForApply(planID, "repo.move", out)
 	if err != nil {
 		return nil, nil, err
 	}
 	if plan == nil {
-		return replay, replayWarnings, nil
+		return out, warns, nil
 	}
 	from, to := plan.Payload["from"], plan.Payload["to"]
-	var warns []model.Warning
 
 	c, err := e.Store.LoadConfig()
 	if err != nil {
@@ -254,7 +254,7 @@ func (e *Engine) RepoMoveApply(planID string, deleteOld bool) (map[string]any, [
 	}
 	t := e.beginTxn("repo.move", planID, len(ops))
 	applied := []model.WriteOp{}
-	fail := func(stage string, cause error) (map[string]any, []model.Warning, error) {
+	fail := func(stage string, cause error) (*RepoMoveOut, []model.Warning, error) {
 		return nil, nil, e.failTxn(t, applied, stage, cause)
 	}
 
@@ -321,14 +321,14 @@ func (e *Engine) RepoMoveApply(planID string, deleteOld bool) (map[string]any, [
 		return fail("repo.move.saveCheckpoint", err)
 	}
 	t.Done(cpID)
-	result := map[string]any{
-		"from": from, "to": to, "checkpoint": cpID,
-		"verified": true, "projections": len(newL.Entries),
-		"bytes": plan.Payload["bytes"], "contentHash": plan.Payload["srcHash"],
-		"oldRepo": from, "oldRepoRemoved": false, "oldRepoArchived": archiveOld,
-		"undo": "checkpoint restore " + cpID + " → checkpoint apply",
-	}
-	e.finishApply(planID, result, warns)
-	e.Store.AppendLog(map[string]any{"event": "repo.move.apply", "id": planID, "from": from, "to": to, "checkpoint": cpID})
-	return result, warns, nil
+	out.From, out.To, out.Checkpoint = from, to, cpID
+	out.Verified, out.Projections = true, len(newL.Entries)
+	out.Bytes, out.ContentHash = plan.Payload["bytes"], plan.Payload["srcHash"]
+	out.OldRepo, out.OldRepoRemoved, out.OldRepoArchived = from, false, archiveOld
+	out.Undo = "checkpoint restore " + cpID + " → checkpoint apply"
+	e.finishApply(planID, out, warns)
+	e.Store.AppendLog(txnEvent{
+		Event: "repo.move.apply", ID: planID, From: from, To: to, Checkpoint: cpID,
+	})
+	return out, warns, nil
 }

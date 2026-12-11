@@ -17,28 +17,29 @@ import (
 // %LOCALAPPDATA%/skillm/adapters and override a built-in with the same id.
 
 // adapterInfo probes one adapter and renders a UI-friendly record.
-func adapterInfo(a *adapter.Adapter) map[string]any {
-	it := map[string]any{
-		"id": a.ID, "name": a.Name, "source": a.Source, "path": a.Path,
-		"editable": a.Source == "custom", "dirs": a.Detect.Dirs,
-		"marker": a.Detect.Marker, "manifest": a.Skill.Manifest,
-		"method": a.Link.Preferred, "version": a.Version,
+func adapterInfo(a *adapter.Adapter) AdapterInfo {
+	it := AdapterInfo{
+		ID: a.ID, Name: a.Name, Source: a.Source, Path: a.Path,
+		Editable: a.Source == "custom", Dirs: a.Detect.Dirs,
+		Marker: a.Detect.Marker, Manifest: a.Skill.Manifest,
+		Method: a.Link.Preferred, Version: a.Version,
 	}
 	if err := a.Probe(); err != nil {
-		it["status"] = "notDetected"
-		it["error"] = err.Error()
+		it.Status = "notDetected"
+		it.Error = err.Error()
 	} else {
-		it["status"] = "detected"
-		it["skillsDir"] = a.SkillsDir
-		it["inUse"] = a.InUse
+		inUse := a.InUse
+		it.Status = "detected"
+		it.SkillsDir = a.SkillsDir
+		it.InUse = &inUse
 	}
-	it["candidates"] = a.Candidates()
+	it.Candidates = a.Candidates()
 	return it
 }
 
 // AdapterList returns every adapter plus the directory custom files live in.
 // Hidden built-ins are listed separately so the UI can offer a restore entry.
-func (e *Engine) AdapterList() (map[string]any, error) {
+func (e *Engine) AdapterList() (*AdapterListOut, error) {
 	dir, err := adapter.UserDir()
 	if err != nil {
 		dir = ""
@@ -49,31 +50,32 @@ func (e *Engine) AdapterList() (map[string]any, error) {
 			bindings[en.Tool]++
 		}
 	}
-	items := make([]map[string]any, 0)
+	items := make([]any, 0)
 	for _, id := range adapter.All() {
 		a, err := adapter.Load(id)
 		if err != nil {
-			items = append(items, map[string]any{"id": id, "status": "invalid", "error": err.Error()})
+			items = append(items, AdapterBroken{ID: id, Status: "invalid", Error: err.Error()})
 			continue
 		}
-		it := adapterInfo(a)
-		it["bindings"] = bindings[id]
-		items = append(items, it)
+		info := adapterInfo(a)
+		n := bindings[id]
+		info.Bindings = &n
+		items = append(items, info)
 	}
-	hidden := make([]map[string]any, 0)
+	hidden := make([]HiddenAdapterRow, 0)
 	for _, id := range adapter.HiddenIDs() {
-		it := map[string]any{"id": id, "bindings": bindings[id]}
+		it := HiddenAdapterRow{ID: id, Bindings: bindings[id]}
 		if a, berr := adapter.Builtin(id); berr == nil {
-			it["name"] = a.Name
-			it["dirs"] = a.Detect.Dirs
+			it.Name = a.Name
+			it.Dirs = a.Detect.Dirs
 		}
 		hidden = append(hidden, it)
 	}
-	return map[string]any{"dir": dir, "adapters": items, "hidden": hidden}, nil
+	return &AdapterListOut{Dir: dir, Adapters: items, Hidden: hidden}, nil
 }
 
 // AdapterShow returns one adapter's editable fields.
-func (e *Engine) AdapterShow(id string) (map[string]any, error) {
+func (e *Engine) AdapterShow(id string) (*AdapterInfo, error) {
 	if id == "" {
 		return nil, errf(codes.Usage, "tool adapter show <id>")
 	}
@@ -81,12 +83,13 @@ func (e *Engine) AdapterShow(id string) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return adapterInfo(a), nil
+	info := adapterInfo(a)
+	return &info, nil
 }
 
 // AdapterSave validates a JSON payload, writes it to the user adapter dir and
 // immediately re-probes it, so the UI can show detected / notDetected at once.
-func (e *Engine) AdapterSave(raw []byte) (map[string]any, error) {
+func (e *Engine) AdapterSave(raw []byte) (*AdapterSaveOut, error) {
 	a, err := adapter.Parse(raw)
 	if err != nil {
 		return nil, err
@@ -117,10 +120,10 @@ func (e *Engine) AdapterSave(raw []byte) (map[string]any, error) {
 	a.Source, a.Path = "custom", filepath.ToSlash(p)
 	info := adapterInfo(a)
 	e.log("adapter saved: " + a.ID + " → " + p)
-	if info["status"] == "detected" {
+	if info.Status == "detected" {
 		e.log("detected: " + a.ID + " → " + a.SkillsDir)
 	}
-	return map[string]any{"adapter": info, "file": p, "status": info["status"]}, nil
+	return &AdapterSaveOut{Adapter: info, File: p, Status: info.Status}, nil
 }
 
 // AdapterRemove retires a tool definition and disconnects it safely:
@@ -132,7 +135,7 @@ func (e *Engine) AdapterSave(raw []byte) (map[string]any, error) {
 //
 // force is kept for CLI compatibility but is no longer needed: disconnecting
 // projections is now part of the transaction instead of a destructive bypass.
-func (e *Engine) AdapterRemove(id string, force bool) (map[string]any, error) {
+func (e *Engine) AdapterRemove(id string, force bool) (*AdapterRemoveOut, error) {
 	if id == "" {
 		return nil, errf(codes.Usage, "tool adapter remove <id>")
 	}
@@ -236,15 +239,15 @@ func (e *Engine) AdapterRemove(id string, force bool) (map[string]any, error) {
 	if custom {
 		kind = "custom"
 	}
-	return map[string]any{
-		"removed": id, "name": a.Name, "kind": kind,
-		"projections": projections, "checkpoint": cpID,
-		"restorable": !custom,
+	return &AdapterRemoveOut{
+		Removed: id, Name: a.Name, Kind: kind,
+		Projections: projections, Checkpoint: cpID,
+		Restorable: !custom,
 	}, nil
 }
 
 // AdapterRestore makes a hidden built-in adapter visible again.
-func (e *Engine) AdapterRestore(id string) (map[string]any, error) {
+func (e *Engine) AdapterRestore(id string) (*AdapterRestoreOut, error) {
 	if id == "" {
 		return nil, errf(codes.Usage, "tool adapter restore <id>")
 	}
@@ -271,11 +274,11 @@ func (e *Engine) AdapterRestore(id string) (map[string]any, error) {
 		return nil, err
 	}
 	e.log("adapter restored: " + id)
-	return map[string]any{"restored": id, "checkpoint": cpID}, nil
+	return &AdapterRestoreOut{Restored: id, Checkpoint: cpID}, nil
 }
 
 // AdapterTest re-probes one adapter and explains every candidate path.
-func (e *Engine) AdapterTest(id string) (map[string]any, error) {
+func (e *Engine) AdapterTest(id string) (*AdapterInfo, error) {
 	if id == "" {
 		return nil, errf(codes.Usage, "tool adapter test <id>")
 	}
@@ -283,15 +286,15 @@ func (e *Engine) AdapterTest(id string) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return adapterInfo(a), nil
+	info := adapterInfo(a)
+	return &info, nil
 }
 
 // DiscoverTools scans this machine for tools that keep a skills directory and
 // returns them already joined with the adapter that covers each one. The join
 // lives in the adapter package (see adapter.Index), so "same directory" means
 // the same thing here and in detection.
-func (e *Engine) DiscoverTools() (map[string]any, error) {
+func (e *Engine) DiscoverTools() (*DiscoverOut, error) {
 	ix := adapter.BuildIndex()
-	tools := adapter.DiscoverAll(ix)
-	return map[string]any{"tools": tools, "catalog": adapter.CatalogForUI()}, nil
+	return &DiscoverOut{Tools: adapter.DiscoverAll(ix), Catalog: adapter.CatalogForUI()}, nil
 }

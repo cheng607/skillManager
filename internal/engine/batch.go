@@ -38,7 +38,7 @@ func (e *Engine) BatchPlan(rawSkills, tool, op string) (*model.Plan, error) {
 
 	allOps := []model.WriteOp{}
 	subIDs := []string{}
-	conflicts := []map[string]any{}
+	conflicts := []BatchConflict{}
 	for _, s := range skills {
 		var p *model.Plan
 		var err error
@@ -55,7 +55,7 @@ func (e *Engine) BatchPlan(rawSkills, tool, op string) (*model.Plan, error) {
 			if be, ok := err.(*BizError); ok {
 				code = be.Code
 			}
-			conflicts = append(conflicts, map[string]any{"skill": s, "code": code, "msg": msg})
+			conflicts = append(conflicts, BatchConflict{Skill: s, Code: code, Msg: msg})
 			continue
 		}
 		allOps = append(allOps, p.Ops...)
@@ -89,55 +89,49 @@ func (e *Engine) BatchPlan(rawSkills, tool, op string) (*model.Plan, error) {
 // later failure never rolls back an earlier successful item. When an item
 // fails, the batch plan is kept with the remaining sub-plans so the same plan
 // can be retried: already-applied items replay their receipts and are skipped.
-func (e *Engine) BatchApply(planID string) (map[string]any, error) {
-	plan, replay, _, err := e.planForApply(planID, "batch")
+func (e *Engine) BatchApply(planID string) (*BatchApplyOut, error) {
+	out := &BatchApplyOut{}
+	plan, _, err := e.planForApply(planID, "batch", out)
 	if err != nil {
 		return nil, err
 	}
 	if plan == nil {
-		return replay, nil
+		return out, nil
 	}
 	subIDs := []string{}
 	_ = json.Unmarshal([]byte(plan.Payload["subPlans"]), &subIDs)
-	conflicts := []map[string]any{}
+	conflicts := []BatchConflict{}
 	_ = json.Unmarshal([]byte(plan.Payload["conflicts"]), &conflicts)
 
-	results := []map[string]any{}
+	results := []BatchItem{}
 	failed := 0
 	remaining := []string{}
 	for _, id := range subIDs {
-		var res map[string]any
+		var res any
 		var itemErr error
-		already := false
 		switch plan.Payload["op"] {
 		case "bind":
 			r, _, e2 := e.BindApply(id)
 			res, itemErr = r, e2
-			already = r != nil && r["alreadyApplied"] == true
 		case "unbind":
 			res, itemErr = e.UnbindApply(id)
-			already = res != nil && res["alreadyApplied"] == true
 		case "remove":
 			res, itemErr = e.SkillApply(id)
-			already = res != nil && res["alreadyApplied"] == true
 		}
-		item := map[string]any{"plan": id, "ok": itemErr == nil}
+		item := BatchItem{Plan: id, OK: itemErr == nil}
 		if itemErr != nil {
 			failed++
-			item["error"] = itemErr.Error()
+			item.Error = itemErr.Error()
 			remaining = append(remaining, id)
 		} else {
-			if already {
-				item["alreadyApplied"] = true
+			if m, ok := res.(interface{ IsAlreadyApplied() bool }); ok && m.IsAlreadyApplied() {
+				item.AlreadyApplied = true
 			}
-			item["result"] = res
+			item.Result = res
 		}
 		results = append(results, item)
-		e.emitEvent(map[string]any{
-			"event": "progress", "step": len(results), "total": len(subIDs),
-			"phase": "item", "op": plan.Payload["op"],
-			"msg": fmt.Sprintf("batch %d/%d", len(results), len(subIDs)),
-		})
+		e.emitEvent(model.EventProgress("", "item", plan.Payload["op"],
+			fmt.Sprintf("batch %d/%d", len(results), len(subIDs)), len(results), len(subIDs)))
 		// Stop at the first failure: a later item may depend on it, and a
 		// pending recovery transaction would block every subsequent apply.
 		if itemErr != nil {
@@ -145,11 +139,10 @@ func (e *Engine) BatchApply(planID string) (map[string]any, error) {
 		}
 	}
 
-	result := map[string]any{
-		"op": plan.Payload["op"], "requested": len(strings.Split(plan.Payload["skills"], ",")),
-		"executed": len(results), "failed": failed,
-		"conflicts": conflicts, "results": results,
-	}
+	out.Op = plan.Payload["op"]
+	out.Requested = len(strings.Split(plan.Payload["skills"], ","))
+	out.Executed, out.Failed = len(results), failed
+	out.Conflicts, out.Results = conflicts, results
 	if failed > 0 {
 		// Keep the batch plan so the caller can retry the remaining items.
 		subJSON, _ := json.Marshal(remaining)
@@ -159,17 +152,17 @@ func (e *Engine) BatchApply(planID string) (map[string]any, error) {
 		if err := e.Store.SavePlan(plan); err != nil {
 			return nil, err
 		}
-		e.Store.AppendLog(map[string]any{
-			"event": "batch.partial", "plan": planID, "failed": failed, "remaining": len(remaining),
+		e.Store.AppendLog(txnEvent{
+			Event: "batch.partial", Plan: planID, Failed: failed, Remaining: len(remaining),
 		})
-		result["retryable"] = true
-		result["hint"] = "re-run batch apply with the same plan id to finish remaining items"
-		return result, nil
+		retryable := true
+		out.Retryable = &retryable
+		out.Hint = "re-run batch apply with the same plan id to finish remaining items"
+		return out, nil
 	}
-	e.Store.AppendLog(map[string]any{
-		"event": "batch.apply", "plan": planID, "items": len(subIDs),
-		"ops": len(plan.Ops),
+	e.Store.AppendLog(txnEvent{
+		Event: "batch.apply", Plan: planID, Items: len(subIDs), Ops: len(plan.Ops),
 	})
-	e.finishApply(planID, result, nil)
-	return result, nil
+	e.finishApply(planID, out, nil)
+	return out, nil
 }

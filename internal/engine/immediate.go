@@ -101,7 +101,7 @@ func (e *Engine) applyImmediate(kind, summary string, build func(backupDir strin
 	if err := e.Store.DropPlan(cpID); err != nil {
 		e.log("warn: consumption of immediate plan failed: " + err.Error())
 	}
-	e.Store.AppendLog(map[string]any{"event": kind + ".apply", "checkpoint": cpID})
+	e.Store.AppendLog(txnEvent{Event: kind + ".apply", Checkpoint: cpID})
 	return cpID, nil
 }
 
@@ -122,36 +122,44 @@ func article(kind string) string {
 	return "a"
 }
 
-// planForApply loads a plan, or returns the recorded result when the same
+// planForApply loads a plan, or decodes its receipt into replay when the same
 // plan was already applied. Re-applying is idempotent by design: the outcome
 // is replayed instead of re-executing (and possibly duplicating) its writes.
-// A nil plan with a non-nil result means "already applied".
-func (e *Engine) planForApply(id, kind string) (*model.Plan, map[string]any, []model.Warning, error) {
+//
+// A nil plan means "already applied": replay then holds the receipt marked as
+// alreadyApplied. Decoding instead of handing back a generic map keeps the
+// answer in the shape this build documents, even when the receipt was written
+// by an older one.
+func (e *Engine) planForApply(id, kind string, replay any) (*model.Plan, []model.Warning, error) {
 	p, err := e.Store.LoadPlan(id)
 	if err == nil {
 		if p.Kind != kind {
-			return nil, nil, nil, planKindMismatch(id, p.Kind, kind)
+			return nil, nil, planKindMismatch(id, p.Kind, kind)
 		}
-		return p, nil, nil, nil
+		return p, nil, nil
 	}
 	c, consumedErr := e.Store.LoadConsumedPlan(id)
 	if consumedErr == nil {
 		if c.Plan.Kind != kind {
-			return nil, nil, nil, planKindMismatch(id, c.Plan.Kind, kind)
+			return nil, nil, planKindMismatch(id, c.Plan.Kind, kind)
 		}
-		res := c.Result
-		if res == nil {
-			res = map[string]any{}
+		if len(c.Result) > 0 {
+			// Best effort: a receipt from an older build may carry fields this
+			// one no longer has, and losing them is better than failing a
+			// legitimate "already applied" answer.
+			_ = json.Unmarshal(c.Result, replay)
 		}
-		res["alreadyApplied"] = true
-		return nil, res, c.Warnings, nil
+		if m, ok := replay.(Replayed); ok {
+			m.MarkReplay()
+		}
+		return nil, c.Warnings, nil
 	}
-	return nil, nil, nil, err
+	return nil, nil, err
 }
 
 // finishApply records a successful apply as a receipt instead of deleting all
 // trace of the plan, so a later duplicate apply can be answered idempotently.
-func (e *Engine) finishApply(planID string, result map[string]any, warnings []model.Warning) {
+func (e *Engine) finishApply(planID string, result any, warnings []model.Warning) {
 	if err := e.Store.ConsumePlan(planID, result, warnings); err != nil {
 		e.log("warn: recording apply receipt failed: " + err.Error())
 	}
@@ -170,7 +178,8 @@ func (e *Engine) savePlan(p *model.Plan) error {
 
 // applyPlan is the single dispatcher behind --yes: it applies a plan the same
 // command just produced, so "one shot" and "two phase" share one executor.
-func (e *Engine) applyPlan(kind, planID string, deleteOld bool) (map[string]any, []model.Warning, error) {
+// The result is `any` because the executor, not the dispatcher, owns the shape.
+func (e *Engine) applyPlan(kind, planID string, deleteOld bool) (any, []model.Warning, error) {
 	switch kind {
 	case "skill.add", "skill.remove":
 		res, err := e.SkillApply(planID)
@@ -197,9 +206,9 @@ func (e *Engine) applyPlan(kind, planID string, deleteOld bool) (map[string]any,
 
 // PlanOutcome renders the result of a plan-producing command. With --dry-run it
 // drops the (unpersisted) plan id; with --yes it applies the plan immediately.
-func (e *Engine) PlanOutcome(kind string, p *model.Plan, preview map[string]any, warns []model.Warning, dryRun, yes, deleteOld bool) (map[string]any, string, []model.Warning, error) {
+func (e *Engine) PlanOutcome(kind string, p *model.Plan, preview *PlanPreview, warns []model.Warning, dryRun, yes, deleteOld bool) (any, string, []model.Warning, error) {
 	if dryRun {
-		preview["dryRun"] = true
+		preview.DryRun = true
 		return preview, "", warns, nil
 	}
 	if yes {
@@ -207,11 +216,9 @@ func (e *Engine) PlanOutcome(kind string, p *model.Plan, preview map[string]any,
 		if err != nil {
 			return nil, p.ID, nil, err
 		}
-		if res == nil {
-			res = map[string]any{}
+		if m, ok := res.(interface{ MarkApplied(string) }); ok {
+			m.MarkApplied(p.ID)
 		}
-		res["planId"] = p.ID
-		res["applied"] = true
 		if applyWarns == nil {
 			applyWarns = warns
 		}

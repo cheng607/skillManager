@@ -19,11 +19,14 @@ import (
 	"skillm/internal/wop"
 )
 
-// txnEvent is one line of the audit log. Events are append-only; a transaction
-// is pending when txn.start exists without a matching terminal event.
+// txnEvent is one line of the audit log. It is the type for both directions:
+// transactions and the few non-transactional events (batch, plan, adapter) are
+// appended as this struct, and the same struct is what recovery decodes. Events
+// are append-only; a transaction is pending when txn.start exists without a
+// matching terminal event.
 type txnEvent struct {
 	Event      string `json:"event"`
-	Txn        string `json:"txn"`
+	Txn        string `json:"txn,omitempty"`
 	Kind       string `json:"kind,omitempty"`
 	Plan       string `json:"plan,omitempty"`
 	Index      int    `json:"index,omitempty"`
@@ -33,6 +36,17 @@ type txnEvent struct {
 	Checkpoint string `json:"checkpoint,omitempty"`
 	Reason     string `json:"reason,omitempty"`
 	At         string `json:"at,omitempty"`
+	// Fields used by the events that are not part of a transaction.
+	ID        string `json:"id,omitempty"`
+	Entry     string `json:"entry,omitempty"`
+	From      string `json:"from,omitempty"`
+	To        string `json:"to,omitempty"`
+	By        string `json:"by,omitempty"`
+	Items     int    `json:"items,omitempty"`
+	Ops       int    `json:"ops,omitempty"`
+	Failed    int    `json:"failed,omitempty"`
+	Remaining int    `json:"remaining,omitempty"`
+	Removed   int    `json:"removed,omitempty"`
 }
 
 // PendingTxn is the digest shown to the user on recovery.
@@ -215,44 +229,40 @@ func (e *Engine) compactLogs() {
 	}
 }
 
-func (e *Engine) writeTxnEvent(v any) {
-	e.Store.AppendLog(v)
+func (e *Engine) writeTxnEvent(ev txnEvent) {
+	e.Store.AppendLog(ev)
 }
 
 // beginTxn records the start of a write transaction. The plan ID doubles as
 // the transaction ID so the persisted plan can always be found again.
 func (e *Engine) beginTxn(kind, planID string, total int) *txn {
 	t := &txn{e: e, id: planID, kind: kind, total: total}
-	e.writeTxnEvent(map[string]any{
-		"event": "txn.start", "txn": t.id, "kind": kind,
-		"plan": planID, "total": total, "at": util.Now(),
+	e.writeTxnEvent(txnEvent{
+		Event: "txn.start", Txn: t.id, Kind: kind,
+		Plan: planID, Total: total, At: util.Now(),
 	})
 	return t
 }
 
 // Op writes one per-op audit line and emits a progress event to the shell.
 func (t *txn) Op(index int, op model.WriteOp, phase string) {
-	t.e.writeTxnEvent(map[string]any{
-		"event": "txn.op", "txn": t.id, "index": index,
-		"total": t.total, "op": op.Op, "phase": phase, "at": util.Now(),
+	t.e.writeTxnEvent(txnEvent{
+		Event: "txn.op", Txn: t.id, Index: index,
+		Total: t.total, Op: op.Op, Phase: phase, At: util.Now(),
 	})
-	t.e.emitEvent(map[string]any{
-		"event": "progress", "taskId": t.id, "step": index + 1,
-		"total": t.total, "phase": phase, "op": op.Op,
-		"msg": fmt.Sprintf("%s %s (%d/%d)", phase, op.Op, index+1, t.total),
-	})
+	t.e.emitEvent(model.EventProgress(t.id, phase, op.Op,
+		fmt.Sprintf("%s %s (%d/%d)", phase, op.Op, index+1, t.total), index+1, t.total))
 }
 
 func (t *txn) Done(checkpoint string) {
-	t.e.writeTxnEvent(map[string]any{
-		"event": "txn.done", "txn": t.id,
-		"checkpoint": checkpoint, "at": util.Now(),
+	t.e.writeTxnEvent(txnEvent{
+		Event: "txn.done", Txn: t.id, Checkpoint: checkpoint, At: util.Now(),
 	})
 }
 
 func (t *txn) Abort(reason string) {
-	t.e.writeTxnEvent(map[string]any{
-		"event": "txn.abort", "txn": t.id, "reason": reason, "at": util.Now(),
+	t.e.writeTxnEvent(txnEvent{
+		Event: "txn.abort", Txn: t.id, Reason: reason, At: util.Now(),
 	})
 }
 
@@ -282,7 +292,7 @@ func (e *Engine) lockInfo() *LockInfo {
 }
 
 // RecoveryStatus lists transactions that never reached a terminal event.
-func (e *Engine) RecoveryStatus() (map[string]any, error) {
+func (e *Engine) RecoveryStatus() (*RecoveryStatusOut, error) {
 	pending := map[string]*PendingTxn{}
 	order := []string{}
 	events, corrupt := e.readTxnEvents()
@@ -350,10 +360,10 @@ func (e *Engine) RecoveryStatus() (map[string]any, error) {
 	lock := e.lockInfo()
 	// OS-level locks die with the process, so leftover metadata alone must not
 	// block every write. Only an unfinished transaction needs a human choice.
-	return map[string]any{
-		"pending": items, "count": len(items), "lock": lock,
-		"corruptLines":  corrupt,
-		"needsRecovery": len(items) > 0,
+	return &RecoveryStatusOut{
+		Pending: items, Count: len(items), Lock: lock,
+		CorruptLines:  corrupt,
+		NeedsRecovery: len(items) > 0,
 	}, nil
 }
 
@@ -376,9 +386,8 @@ func (e *Engine) recoveryPending() error {
 	if err != nil {
 		return err
 	}
-	n, _ := st["count"].(int)
-	if n > 0 {
-		be := errf(codes.RecoveryPending, "有 %d 个未完成的写事务，请先处理", n)
+	if st.Count > 0 {
+		be := errf(codes.RecoveryPending, "有 %d 个未完成的写事务，请先处理", st.Count)
 		be.Hint = "skillm recover status 查看；recover plan/apply 回滚，或 recover keep 保留现状"
 		return be
 	}
@@ -412,8 +421,8 @@ func (e *Engine) failTxn(t *txn, done []model.WriteOp, stage string, cause error
 			return
 		}
 		pending = append(pending, index)
-		e.writeTxnEvent(map[string]any{
-			"event": "txn.undo", "txn": t.id, "index": index, "at": util.Now(),
+		e.writeTxnEvent(txnEvent{
+			Event: "txn.undo", Txn: t.id, Index: index, At: util.Now(),
 		})
 	})
 	reason := fmt.Sprintf("%s: %v", stage, cause)
@@ -423,8 +432,8 @@ func (e *Engine) failTxn(t *txn, done []model.WriteOp, stage string, cause error
 	}
 	// Keep the transaction pending on purpose: the on-disk state is not back
 	// at the pre-transaction state and silently marking it done would drift.
-	e.writeTxnEvent(map[string]any{
-		"event": "txn.blocked", "txn": t.id, "reason": reason, "at": util.Now(),
+	e.writeTxnEvent(txnEvent{
+		Event: "txn.blocked", Txn: t.id, Reason: reason, At: util.Now(),
 	})
 	be := errf(codes.RecoveryPending, "%s；部分补偿失败，需 recover plan/apply", reason)
 	be.Hint = "skillm recover status 查看，再执行 recover plan/apply"
@@ -439,8 +448,8 @@ func (e *Engine) RecoveryPlan(txnID string) (*model.Plan, error) {
 		return nil, err
 	}
 	var target *PendingTxn
-	for i := range st["pending"].([]PendingTxn) {
-		p := st["pending"].([]PendingTxn)[i]
+	for i := range st.Pending {
+		p := st.Pending[i]
 		if p.ID == txnID {
 			target = &p
 			break
@@ -508,13 +517,14 @@ func (e *Engine) RecoveryPlan(txnID string) (*model.Plan, error) {
 
 // RecoveryApply executes a recovery plan. It does not touch the ledger: the
 // crashed transaction never committed one.
-func (e *Engine) RecoveryApply(planID string) (map[string]any, error) {
-	plan, replay, _, err := e.planForApply(planID, "recovery")
+func (e *Engine) RecoveryApply(planID string) (*RecoveryApplyOut, error) {
+	out := &RecoveryApplyOut{}
+	plan, _, err := e.planForApply(planID, "recovery", out)
 	if err != nil {
 		return nil, err
 	}
 	if plan == nil {
-		return replay, nil
+		return out, nil
 	}
 	if err := e.clearDeadLock(); err != nil {
 		return nil, err
@@ -551,32 +561,29 @@ func (e *Engine) RecoveryApply(planID string) (map[string]any, error) {
 		return nil, e.failTxn(t, done, "recover.saveCheckpoint", err)
 	}
 	origin := plan.Payload["txn"]
-	e.writeTxnEvent(map[string]any{"event": "txn.recovered", "txn": origin, "by": planID, "at": util.Now()})
+	e.writeTxnEvent(txnEvent{Event: "txn.recovered", Txn: origin, By: planID, At: util.Now()})
 	t.Done(cpID)
-	result := map[string]any{
-		"recoveredTxn": origin, "checkpoint": cpID,
-		"ops": len(plan.Ops), "verified": true,
-	}
-	e.finishApply(planID, result, nil)
-	e.Store.AppendLog(map[string]any{"event": "recover.apply", "txn": origin, "checkpoint": cpID})
-	return result, nil
+	out.RecoveredTxn, out.Checkpoint = origin, cpID
+	out.Ops, out.Verified = len(plan.Ops), true
+	e.finishApply(planID, out, nil)
+	e.Store.AppendLog(txnEvent{Event: "recover.apply", Txn: origin, Checkpoint: cpID})
+	return out, nil
 }
 
 // RecoveryKeep explicitly accepts the on-disk state and clears a dead lock.
-func (e *Engine) RecoveryKeep(txnID string) (map[string]any, error) {
+func (e *Engine) RecoveryKeep(txnID string) (*RecoveryKeepOut, error) {
 	st, err := e.RecoveryStatus()
 	if err != nil {
 		return nil, err
 	}
 	found := false
-	for _, p := range st["pending"].([]PendingTxn) {
+	for _, p := range st.Pending {
 		if p.ID == txnID {
 			found = true
 		}
 	}
 	if !found {
-		n, _ := st["count"].(int)
-		if n > 0 || e.Store.LockHeld() {
+		if st.Count > 0 || e.Store.LockHeld() {
 			return nil, errf(codes.PlanStale, "事务 %s 没有待处理状态", txnID)
 		}
 		// A killed process can leave lock metadata with no pending transaction.
@@ -584,11 +591,11 @@ func (e *Engine) RecoveryKeep(txnID string) (map[string]any, error) {
 		if err := e.clearDeadLock(); err != nil {
 			return nil, err
 		}
-		return map[string]any{"keptTxn": txnID, "lockCleared": true, "note": "no pending transaction"}, nil
+		return &RecoveryKeepOut{KeptTxn: txnID, LockCleared: true, Note: "no pending transaction"}, nil
 	}
-	e.writeTxnEvent(map[string]any{"event": "txn.keep", "txn": txnID, "reason": "user chose to keep current state", "at": util.Now()})
+	e.writeTxnEvent(txnEvent{Event: "txn.keep", Txn: txnID, Reason: "user chose to keep current state", At: util.Now()})
 	if err := e.clearDeadLock(); err != nil {
 		return nil, err
 	}
-	return map[string]any{"keptTxn": txnID, "lockCleared": true}, nil
+	return &RecoveryKeepOut{KeptTxn: txnID, LockCleared: true}, nil
 }

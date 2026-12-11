@@ -60,7 +60,7 @@ func TestVerifyRejectsUnknownTool(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unfiltered verify: %v", err)
 	}
-	if _, ok := res["entries"]; !ok {
+	if res.Entries == nil {
 		t.Fatalf("result has no entries: %v", res)
 	}
 }
@@ -84,8 +84,8 @@ func TestVerifyKeepsLegacyLedgerTool(t *testing.T) {
 	if err != nil {
 		t.Fatalf("legacy tool must remain verifiable: %v", err)
 	}
-	if res["total"] != 1 {
-		t.Fatalf("expected the ledger entry to be checked, got %v", res["total"])
+	if res.Total != 1 {
+		t.Fatalf("expected the ledger entry to be checked, got %v", res.Total)
 	}
 }
 

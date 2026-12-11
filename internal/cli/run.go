@@ -26,7 +26,7 @@ import (
 type Options struct {
 	Out  io.Writer
 	Err  io.Writer
-	Emit func(map[string]any)
+	Emit func(model.Event)
 }
 
 // Run executes one command and returns the process exit code. It never calls
@@ -44,7 +44,7 @@ func Run(argv []string, opt Options) int {
 type runner struct{ opt Options }
 
 // event writes one NDJSON line to stderr. stdout stays a single JSON result.
-func (r runner) event(v map[string]any) {
+func (r runner) event(v model.Event) {
 	if r.opt.Emit != nil {
 		r.opt.Emit(v)
 	}
@@ -64,11 +64,57 @@ func (r runner) emit(res model.Result) {
 	fmt.Fprintln(r.opt.Out, string(b))
 }
 
+// previewOf is the plan preview every plan-producing command shows before it is
+// applied: the ops and the one-line summary, nothing command-specific.
+func previewOf(p *model.Plan) *engine.PlanPreview {
+	return &engine.PlanPreview{Summary: p.Summary, Ops: p.Ops}
+}
+
+// markDryRun stamps the preview marker onto whatever a command returned. This
+// is the only place results go through a map: merging two arbitrary JSON
+// objects is what a map is for, and confining it here keeps every result type
+// free of preview bookkeeping.
+func markDryRun(res any, p *model.Plan) any {
+	obj := map[string]any{}
+	if res != nil {
+		if b, err := json.Marshal(res); err == nil {
+			_ = json.Unmarshal(b, &obj)
+		}
+	}
+	obj["dryRun"] = true
+	if p != nil {
+		if _, ok := obj["ops"]; !ok {
+			obj["ops"] = p.Ops
+		}
+		if _, ok := obj["summary"]; !ok {
+			obj["summary"] = p.Summary
+		}
+	}
+	return obj
+}
+
+// codeRow is one line of `help codes --json`.
+type codeRow struct {
+	Code codes.Code `json:"code"`
+	Desc string     `json:"desc"`
+	Fix  string     `json:"fix"`
+	Exit int        `json:"exit"`
+}
+
+type codesOut struct {
+	Codes []codeRow `json:"codes"`
+}
+
+type helpOut struct {
+	Usage     []string `json:"usage"`
+	ExitCodes []string `json:"exitCodes"`
+}
+
 // printVersion answers before the store is opened: `skillm version` must work
 // with no repository, a broken config.json, or no LOCALAPPDATA at all.
 func (r runner) printVersion(asJSON bool) int {
 	if asJSON {
-		r.emit(model.Result{OK: true, Data: version.Info()})
+		r.emit(model.Result{OK: true, Data: version.Get()})
 		return engine.ExitOK
 	}
 	fmt.Fprintln(r.opt.Out, "skillm "+version.String())
@@ -80,13 +126,13 @@ func (r runner) printVersion(asJSON bool) int {
 // raises (or miss one it does).
 func (r runner) printCodes(asJSON bool) int {
 	if asJSON {
-		list := make([]map[string]any, 0, len(codes.All()))
+		list := make([]codeRow, 0, len(codes.All()))
 		for _, info := range codes.All() {
-			list = append(list, map[string]any{
-				"code": info.Code, "desc": info.Desc, "fix": info.Fix, "exit": info.Exit,
+			list = append(list, codeRow{
+				Code: info.Code, Desc: info.Desc, Fix: info.Fix, Exit: info.Exit,
 			})
 		}
-		r.emit(model.Result{OK: true, Data: map[string]any{"codes": list}})
+		r.emit(model.Result{OK: true, Data: codesOut{Codes: list}})
 		return engine.ExitOK
 	}
 	var b strings.Builder
@@ -117,9 +163,9 @@ func (r runner) run(argv []string) int {
 		text := helpText(path)
 		if flags["--json"] == "true" {
 			// The shells append --json to every call, so help stays JSON there.
-			r.emit(model.Result{OK: true, Data: map[string]any{
-				"usage":     strings.Split(text, "\n"),
-				"exitCodes": engine.ExitCodeTable(),
+			r.emit(model.Result{OK: true, Data: helpOut{
+				Usage:     strings.Split(text, "\n"),
+				ExitCodes: engine.ExitCodeTable(),
 			}})
 			return engine.ExitOK
 		}
@@ -137,41 +183,30 @@ func (r runner) run(argv []string) int {
 		taskID = util.ShortID()
 	}
 	e, err := engine.New(func(msg string) {
-		r.event(map[string]any{"event": "log", "taskId": taskID, "msg": msg})
+		r.event(model.EventLogged(taskID, msg))
 	})
 	if err != nil {
 		r.emit(model.Result{OK: false, TaskID: taskID, Error: &model.ErrorInfo{Code: codes.State, Msg: err.Error()}})
 		return engine.ExitFailure
 	}
 	e.TaskID = taskID
-	e.EmitEvent = func(ev map[string]any) { r.event(ev) }
+	e.EmitEvent = func(ev model.Event) { r.event(ev) }
 	e.DryRun = flags["--dry-run"] == "true"
 
 	res, planID, warnings, err := dispatch(e, args, flags)
 	if err != nil {
 		ei := errorInfo(err)
 		code := ei.Code
-		r.event(map[string]any{"event": "result", "taskId": taskID, "ok": false, "error": ei})
+		r.event(model.EventResult(taskID, ei))
 		r.emit(model.Result{OK: false, TaskID: taskID, Error: ei})
 		return engine.ExitCode(string(code))
 	}
 	if e.DryRun {
 		// One place marks a preview so every command reports it the same way.
-		if res == nil {
-			res = map[string]any{}
-		}
-		res["dryRun"] = true
-		if e.Preview != nil {
-			if _, ok := res["ops"]; !ok {
-				res["ops"] = e.Preview.Ops
-			}
-			if _, ok := res["summary"]; !ok {
-				res["summary"] = e.Preview.Summary
-			}
-		}
+		res = markDryRun(res, e.Preview)
 		planID = ""
 	}
-	r.event(map[string]any{"event": "result", "taskId": taskID, "ok": true})
+	r.event(model.EventResult(taskID, nil))
 	r.emit(model.Result{OK: true, Data: res, Warnings: warnings, PlanID: planID, TaskID: taskID})
 	return engine.ExitOK
 }
@@ -248,7 +283,7 @@ func parseArgs(argv []string) ([]string, map[string]string, error) {
 	return pos, flags, nil
 }
 
-func dispatch(e *engine.Engine, args []string, f map[string]string) (map[string]any, string, []model.Warning, error) {
+func dispatch(e *engine.Engine, args []string, f map[string]string) (any, string, []model.Warning, error) {
 	if len(args) == 0 {
 		return nil, "", nil, &engine.BizError{Code: codes.Usage, Msg: "缺少命令（skillm --help 查看全部命令）"}
 	}
@@ -311,10 +346,11 @@ func dispatch(e *engine.Engine, args []string, f map[string]string) (map[string]
 			if err != nil {
 				return nil, "", nil, err
 			}
-			return e.PlanOutcome("repo.move", p, map[string]any{
-				"summary": p.Summary, "ops": p.Ops,
-				"from": p.Payload["from"], "to": p.Payload["to"],
-			}, warns, e.DryRun, f["--yes"] == "true", f["--delete-old"] == "true")
+			preview := &engine.PlanPreview{
+				Summary: p.Summary, Ops: p.Ops,
+				From: p.Payload["from"], To: p.Payload["to"],
+			}
+			return e.PlanOutcome("repo.move", p, preview, warns, e.DryRun, f["--yes"] == "true", f["--delete-old"] == "true")
 		case "apply":
 			res, warns, err := e.RepoMoveApply(f["--plan"], f["--delete-old"] == "true")
 			return res, "", warns, err
@@ -335,15 +371,13 @@ func dispatch(e *engine.Engine, args []string, f map[string]string) (map[string]
 				if err != nil {
 					return nil, "", nil, err
 				}
-				return e.PlanOutcome("skill.add", p, map[string]any{"summary": p.Summary, "ops": p.Ops},
-					nil, e.DryRun, f["--yes"] == "true", false)
+				return e.PlanOutcome("skill.add", p, previewOf(p), nil, e.DryRun, f["--yes"] == "true", false)
 			}
 			p, err := e.SkillAddPlan(rest[0], f["--as"], f["--move"] == "true")
 			if err != nil {
 				return nil, "", nil, err
 			}
-			return e.PlanOutcome("skill.add", p, map[string]any{"summary": p.Summary, "ops": p.Ops},
-				nil, e.DryRun, f["--yes"] == "true", false)
+			return e.PlanOutcome("skill.add", p, previewOf(p), nil, e.DryRun, f["--yes"] == "true", false)
 		case "apply":
 			res, err := e.SkillApply(f["--plan"])
 			return res, "", nil, err
@@ -389,8 +423,7 @@ func dispatch(e *engine.Engine, args []string, f map[string]string) (map[string]
 			if err != nil {
 				return nil, "", nil, err
 			}
-			return e.PlanOutcome("skill.remove", pl, map[string]any{"summary": pl.Summary, "ops": pl.Ops},
-				nil, e.DryRun, f["--yes"] == "true", false)
+			return e.PlanOutcome("skill.remove", pl, previewOf(pl), nil, e.DryRun, f["--yes"] == "true", false)
 		}
 	case "group":
 		switch cmd {
@@ -449,10 +482,9 @@ func dispatch(e *engine.Engine, args []string, f map[string]string) (map[string]
 			if err != nil {
 				return nil, "", nil, err
 			}
-			return e.PlanOutcome("bind", p, map[string]any{
-				"summary": p.Summary, "ops": p.Ops,
-				"skill": f["--skill"], "tool": f["--tool"],
-			}, warns, e.DryRun, f["--yes"] == "true", false)
+			preview := previewOf(p)
+			preview.Skill, preview.Tool = f["--skill"], f["--tool"]
+			return e.PlanOutcome("bind", p, preview, warns, e.DryRun, f["--yes"] == "true", false)
 		case "apply":
 			res, warns, err := e.BindApply(f["--plan"])
 			return res, "", warns, err
@@ -464,8 +496,7 @@ func dispatch(e *engine.Engine, args []string, f map[string]string) (map[string]
 			if err != nil {
 				return nil, "", nil, err
 			}
-			return e.PlanOutcome("unbind", p, map[string]any{"summary": p.Summary, "ops": p.Ops},
-				nil, e.DryRun, f["--yes"] == "true", false)
+			return e.PlanOutcome("unbind", p, previewOf(p), nil, e.DryRun, f["--yes"] == "true", false)
 		case "apply":
 			res, err := e.UnbindApply(f["--plan"])
 			return res, "", nil, err
@@ -480,10 +511,9 @@ func dispatch(e *engine.Engine, args []string, f map[string]string) (map[string]
 			if err != nil {
 				return nil, "", nil, err
 			}
-			return e.PlanOutcome("batch", p, map[string]any{
-				"summary": p.Summary, "ops": p.Ops,
-				"conflicts": p.Payload["conflicts"], "planId": p.ID,
-			}, nil, e.DryRun, f["--yes"] == "true", false)
+			preview := previewOf(p)
+			preview.Conflicts, preview.PlanID = p.Payload["conflicts"], p.ID
+			return e.PlanOutcome("batch", p, preview, nil, e.DryRun, f["--yes"] == "true", false)
 		case "apply":
 			res, err := e.BatchApply(f["--plan"])
 			return res, "", nil, err
@@ -501,8 +531,7 @@ func dispatch(e *engine.Engine, args []string, f map[string]string) (map[string]
 			if err != nil {
 				return nil, "", nil, err
 			}
-			return e.PlanOutcome("recovery", p, map[string]any{"summary": p.Summary, "ops": p.Ops},
-				nil, e.DryRun, f["--yes"] == "true", false)
+			return e.PlanOutcome("recovery", p, previewOf(p), nil, e.DryRun, f["--yes"] == "true", false)
 		case "apply":
 			res, err := e.RecoveryApply(f["--plan"])
 			return res, "", nil, err
@@ -550,8 +579,7 @@ func dispatch(e *engine.Engine, args []string, f map[string]string) (map[string]
 			if err != nil {
 				return nil, "", nil, err
 			}
-			return e.PlanOutcome("restore", p, map[string]any{"summary": p.Summary, "ops": p.Ops},
-				nil, e.DryRun, f["--yes"] == "true", false)
+			return e.PlanOutcome("restore", p, previewOf(p), nil, e.DryRun, f["--yes"] == "true", false)
 		case "apply":
 			res, err := e.CheckpointApply(f["--plan"])
 			return res, "", nil, err
@@ -563,7 +591,7 @@ func dispatch(e *engine.Engine, args []string, f map[string]string) (map[string]
 // dispatchAdapter handles `tool adapter ...` — the data-driven path for
 // connecting a tool that has no built-in adapter. Payloads arrive as a file
 // path or as base64 JSON (the GUI cannot write files, so it sends --b64).
-func dispatchAdapter(e *engine.Engine, args []string, f map[string]string) (map[string]any, string, []model.Warning, error) {
+func dispatchAdapter(e *engine.Engine, args []string, f map[string]string) (any, string, []model.Warning, error) {
 	sub := ""
 	if len(args) > 0 {
 		sub = args[0]
@@ -587,7 +615,7 @@ func dispatchAdapter(e *engine.Engine, args []string, f map[string]string) (map[
 		if len(rest) == 0 {
 			return nil, "", nil, &engine.BizError{Code: codes.Usage, Msg: "tool adapter " + sub + " <id>"}
 		}
-		var res map[string]any
+		var res any
 		var err error
 		if sub == "show" {
 			res, err = e.AdapterShow(rest[0])
