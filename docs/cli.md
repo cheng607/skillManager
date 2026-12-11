@@ -50,6 +50,7 @@ skillm unbind plan --skill S --tool T
 skillm unbind apply --plan <id>
 skillm verify [--tool T]
 #   工具名拼错会直接报 E_UNSUPPORTED_TOOL（exit 1），不会返回「0 条链接，一切正常」
+#   只读对账，不要求仓库已初始化；空核对范围靠 repoReady/notice 说明原因（见下节）
 
 # 批量（每项仍保留自己的预演与检查点）
 skillm batch plan --skills a,b,c --tool workbuddy --op bind|unbind|remove
@@ -82,6 +83,23 @@ skillm skill list --group 文档 --state on --q pdf
 | 1 | 业务失败，状态未变，改输入可重试 | `E_NOT_FOUND`、`E_FRONTMATTER`、`E_UNSUPPORTED_OP`、`E_UNSUPPORTED_TOOL`、`E_GIT_SOURCE`、`E_GIT_REF_NOT_FOUND` |
 | 2 | 用法错误：未知命令/flag、缺参数、非法取值 | `E_USAGE` |
 | 3 | 需要人工干预：磁盘/账本/计划不一致，原样重试无用 | `E_PLAN_STALE`、`E_RECOVERY_PENDING`、`E_PRECHECK_FAILED`、`E_VERIFY_FAILED`、`*_DRIFT`、`*_OCCUPIED`、`E_LOCKED` |
+
+## verify：读的是账本，不是体检
+
+`verify` 逐条核对**账本里已有记录**的投影：链接是否存在、是否还是 junction、指向是否正确、内容指纹是否一致。它只读、幂等、不写盘，回答「每条已登记的接入现在是什么状态」，不回答「这个仓库是否健康」——后者是 `doctor` 的事（`doctor` 还会核对 meta、分组、工具目录里的外部条目与 frontmatter）。
+
+由此有三条硬约定：
+
+1. **不要求仓库已初始化。** 账本在机器状态目录里，仓库搬走或配置丢失后仍然能核对。没有仓库时核对范围为空，`total:0` 属于成功（exit 0），并带 `repoReady:false` 与 `notice` 说明原因；**不会报 `E_REPO_MISSING`**——「还没初始化」不是「坏仓库」，那是 `doctor` 才该拦的情况。
+2. **退出码只表示核对有没有做完。** 0 = 完成（有没有漂移都是 0），1 = 无法完成（账本读不出、工具名未知），2 = 用法错误。漂移由 `bad` 与 `entries[].status`（`missing` / `replaced` / `retargeted` / `unreadable` / `contentChanged`）表达。脚本要卡「零漂移」请判断 `bad == 0`，不要看退出码。
+3. **`--tool` 拼错直接失败。** 未知工具报 `E_UNSUPPORTED_TOOL`（exit 1），不会返回「0 条链接，一切正常」。
+
+```json
+{"ok":true,"data":{"entries":[],"total":0,"ok":0,"bad":0,"repoReady":false,
+ "notice":"无法定位仓库（未初始化、已移动或配置损坏）：账本为空，本次没有可核对的记录。这不代表仓库健康，健康检查请用 skillm doctor。"}}
+```
+
+注意结果对象里的 `ok` 是**健康条数**，信封上的 `ok` 是**命令是否成功**——两个 `ok` 不同义，脚本判断请用 `data.bad`。
 
 事件流示例（stderr 上逐行 NDJSON，stdout 始终只有一条结果 JSON）：
 

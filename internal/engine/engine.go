@@ -939,7 +939,12 @@ func (e *Engine) UnbindApply(planID string) (map[string]any, error) {
 
 // ---------------------------------------------------------------- verify
 
-// Verify checks ownership, junction target and content fingerprint of entries.
+// Verify reconciles the ledger against the disk, entry by entry. It answers
+// "what state is every registered projection in right now", never "is this
+// repository healthy" — that is Doctor's job (meta vs dirs vs adapters vs
+// frontmatter). Verify is therefore read-only, needs no running tool, and does
+// not require an initialized repository: with no repo nothing is registered, so
+// the scope is simply empty.
 //
 // A tool that exists nowhere is rejected instead of returning an empty report:
 // "0 entries, ok:true" made a typo look like a clean bill of health.
@@ -995,10 +1000,30 @@ func (e *Engine) Verify(tool string) (map[string]any, error) {
 			"path": en.Path, "status": status, "reason": reason,
 		})
 	}
-	return map[string]any{
+	// Verify works off the ledger, which lives in machine state, so it can still
+	// report on a repository that was moved or whose config was lost. What it
+	// must not do is let "total:0" imply "all clear" in that situation: say out
+	// loud that the scope was empty because there is no repo to read, not
+	// because everything checks out.
+	repoReady := true
+	if _, repoErr := e.Store.RepoPath(); repoErr != nil {
+		repoReady = false
+	}
+	out := map[string]any{
 		"entries": reports, "total": len(reports),
 		"ok": okCount, "bad": len(reports) - okCount,
-	}, nil
+		"repoReady": repoReady,
+	}
+	if !repoReady {
+		if len(reports) == 0 {
+			out["notice"] = "无法定位仓库（未初始化、已移动或配置损坏）：账本为空，本次没有可核对的记录。" +
+				"这不代表仓库健康，健康检查请用 skillm doctor。"
+		} else {
+			out["notice"] = fmt.Sprintf("无法定位仓库（未初始化、已移动或配置损坏）：仍按账本核对了 %d 条记录，"+
+				"结果只反映磁盘现状，不代表仓库可写入。", len(reports))
+		}
+	}
+	return out, nil
 }
 
 func pathExists(p string) bool {

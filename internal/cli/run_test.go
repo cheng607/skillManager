@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"skillm/internal/engine"
+	"skillm/internal/model"
 	"skillm/internal/version"
 )
 
@@ -235,6 +236,56 @@ func TestRunDoctorWithoutRepository(t *testing.T) {
 	res := decodeResult(t, out)
 	if got := errorCode(t, res); got != "E_REPO_MISSING" {
 		t.Fatalf("错误码 %q，期望 E_REPO_MISSING", got)
+	}
+}
+
+// verify 与 doctor 分工：verify 只读账本做对账，仓库没初始化时核对范围为空，
+// 这是成功而不是 E_REPO_MISSING —— 但结果里必须带上原因，不能让 total:0
+// 被脚本读成"仓库健康"。
+func TestRunVerifyWithoutRepositoryIsSuccess(t *testing.T) {
+	code, out, _ := runCLI(t, "verify")
+	if code != engine.ExitOK {
+		t.Fatalf("退出码 %d，期望 %d", code, engine.ExitOK)
+	}
+	res := decodeResult(t, out)
+	if ok, _ := res["ok"].(bool); !ok {
+		t.Fatalf("verify 应是成功结果：%v", res)
+	}
+	data, _ := res["data"].(map[string]any)
+	if ready, _ := data["repoReady"].(bool); ready {
+		t.Fatalf("没有仓库却报了 repoReady=true：%v", data)
+	}
+	if total, _ := data["total"].(float64); total != 0 {
+		t.Fatalf("空账本的 total 应为 0，实际 %v", data["total"])
+	}
+	if notice, _ := data["notice"].(string); notice == "" {
+		t.Fatalf("空核对范围必须说明原因：%v", data)
+	}
+}
+
+// 有漂移也走成功路径：退出码表示"核对做完了"，漂移只体现在 bad 与 status 上。
+// 若这里改成非 0，CI 脚本会把"报告有漂移"和"命令没跑成"混为一谈。
+func TestRunVerifyDriftKeepsExitZero(t *testing.T) {
+	t.Setenv("LOCALAPPDATA", t.TempDir())
+	e, err := engine.New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Store.SaveLedger(&model.Ledger{Schema: 1, Entries: []model.Entry{{
+		ID: "drift-demo", Skill: "demo", Tool: "workbuddy",
+		Path: filepath.Join(t.TempDir(), "gone"), Target: "/nowhere", ContentHash: "deadbeef",
+	}}}); err != nil {
+		t.Fatal(err)
+	}
+
+	var out, errb bytes.Buffer
+	code := Run([]string{"verify"}, Options{Out: &out, Err: &errb})
+	if code != engine.ExitOK {
+		t.Fatalf("退出码 %d，期望 %d（漂移不是失败）：%s", code, engine.ExitOK, out.String())
+	}
+	data, _ := decodeResult(t, out.String())["data"].(map[string]any)
+	if bad, _ := data["bad"].(float64); bad != 1 {
+		t.Fatalf("bad 应为 1，实际 %v", data["bad"])
 	}
 }
 

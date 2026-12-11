@@ -117,7 +117,9 @@ var usage = map[string]string{
 
 	"verify": `skillm verify [--tool <tool>]
 
-逐条核对账本：链接是否存在、指向是否正确、内容指纹是否一致。`,
+逐条核对账本：链接是否存在、指向是否正确、内容指纹是否一致。只读，不要求仓库已初始化；
+空核对范围带 repoReady/notice 说明原因，不报 E_REPO_MISSING。漂移不改退出码，
+看 bad 与 entries[].status；仓库健康请用 doctor。`,
 
 	"doctor": `skillm doctor
 
