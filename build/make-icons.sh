@@ -10,6 +10,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT="$(pwd -W 2>/dev/null || pwd)"
+# 版本资源也要跟仓库根的 VERSION 一致：syso 是二进制，改了号得重跑本脚本，
+# 否则 exe 属性页会一直显示旧版本。
+VERSION=${VERSION:-$(tr -d '[:space:]' < VERSION)}
 
 CHROME="${CHROME:-}"
 if [ -z "$CHROME" ]; then
@@ -51,6 +54,6 @@ go run ./tools/icon/mkico "$ROOT/build/appicon.ico" \
   128:"$tmp/128.png" 256:"$tmp/256.png"
 
 go run github.com/tc-hib/go-winres@latest simply --out rsrc --arch amd64 --manifest none \
-  --icon build/appicon.ico --product-name skillm --product-version 0.2.0 \
-  --file-version 0.2.0 --file-description "skillm · skill 仓库" --copyright "skillm M2"
-echo "已生成 rsrc_windows_amd64.syso；重跑 ./build.sh 让 exe 带上新图标"
+  --icon build/appicon.ico --product-name skillm --product-version "$VERSION" \
+  --file-version "$VERSION" --file-description "skillm · skill 仓库" --copyright "skillm M2"
+echo "已生成 rsrc_windows_amd64.syso（版本 $VERSION）；重跑 ./build.sh 让 exe 带上新图标"

@@ -27,6 +27,7 @@ const rootUsage = `skillm — 一份内容，多个工具共用
   checkpoint  list|show|diff|restore|apply
   recover     status|plan|apply|keep          崩溃后的恢复
   plan        list|cancel
+  version                                     版本、提交号与构建时间
   help        [命令] | exits                  帮助与退出码
 
 全局 flag
@@ -141,6 +142,11 @@ var usage = map[string]string{
   skillm recover keep <txnId>              保留现状并清掉失效锁`,
 
 	"plan cancel": `skillm plan cancel --plan <id>`,
+
+	"version": `skillm version
+
+打印版本号、提交号与构建时间。版本号来自仓库根的 VERSION 文件，由 build.sh
+在链接时注入；直接用 go build 出的二进制会显示 dev。`,
 
 	"help": `skillm help [命令...]
   skillm help exits      查看退出码语义`,

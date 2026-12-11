@@ -14,6 +14,7 @@ import (
 	"skillm/internal/engine"
 	"skillm/internal/model"
 	"skillm/internal/util"
+	"skillm/internal/version"
 )
 
 // Options carries where Run writes. Out receives exactly one JSON line (or the
@@ -61,6 +62,17 @@ func (r runner) emit(res model.Result) {
 	fmt.Fprintln(r.opt.Out, string(b))
 }
 
+// printVersion answers before the store is opened: `skillm version` must work
+// with no repository, a broken config.json, or no LOCALAPPDATA at all.
+func (r runner) printVersion(asJSON bool) int {
+	if asJSON {
+		r.emit(model.Result{OK: true, Data: version.Info()})
+		return engine.ExitOK
+	}
+	fmt.Fprintln(r.opt.Out, "skillm "+version.String())
+	return engine.ExitOK
+}
+
 func (r runner) run(argv []string) int {
 	args, flags, err := parseArgs(argv)
 	if err != nil {
@@ -83,6 +95,12 @@ func (r runner) run(argv []string) int {
 		}
 		fmt.Fprintln(r.opt.Out, text)
 		return engine.ExitOK
+	}
+	// Version is answered in-process and before engine.New, so it still works
+	// when the machine state is missing or corrupt — that is exactly when
+	// someone asks which build they are running.
+	if flags["--version"] == "true" || (len(args) > 0 && args[0] == "version") {
+		return r.printVersion(flags["--json"] == "true")
 	}
 	taskID := os.Getenv("SKILLM_TASK_ID")
 	if taskID == "" {
@@ -149,7 +167,7 @@ func errorInfo(err error) *model.ErrorInfo {
 var boolFlags = map[string]bool{
 	"--json": true, "--move": true, "--force": true, "--delete-old": true,
 	"--git": true, "--dry-run": true, "--yes": true, "--help": true,
-	"--here": true,
+	"--here": true, "--version": true,
 }
 
 var valueFlags = map[string]bool{

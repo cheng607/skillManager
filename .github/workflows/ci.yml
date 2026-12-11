@@ -1,0 +1,103 @@
+# 质量门：把 README 里那句「全绿」变成任何人 clone 后都能复现的事实。
+#
+# 为什么是 windows-latest：链接层是 junction，锁是 LockFileEx，路径同一性用文件
+# 句柄——这些在 Linux 上要么跳过要么假绿，只有 Windows runner 才是真实目标。
+#
+# 三件事必须过：
+#   1. 格式与静态检查（gofmt / vet，含桌面构建标签）
+#   2. 单测 + 覆盖率（版本号单一源的一致性也在里面，见 internal/version）
+#   3. 真实产物：桌面应用、CLI、两套端到端脚本
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: 格式 / 静态检查 / 单测
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: gofmt
+        shell: bash
+        run: |
+          out=$(gofmt -l .)
+          if [ -n "$out" ]; then
+            echo "以下文件未格式化，请运行 gofmt -w："
+            echo "$out"
+            exit 1
+          fi
+
+      - name: go vet（含桌面构建标签）
+        run: |
+          go vet ./...
+          go vet -tags "desktop,production" ./...
+
+      - name: go test
+        run: go test ./...
+
+  build:
+    name: 构建产物 / 端到端
+    needs: check
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      # e2e 脚本用 python 解析 JSON；不要指望 runner 自带的 `python` 别名。
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+
+      # 桌面应用不依赖 cgo（go list -deps 查过，无 cgo 包），也不需要 WebView2 SDK，
+      # 所以 runner 上直接按发行参数构建是可行的。
+      - name: 构建桌面应用
+        run: bash ./build.sh app
+
+      - name: 构建 CLI
+        run: bash ./build.sh cli
+
+      # 版本号只有 VERSION 文件一处手写：这里验证 ldflags 真的注进去了，
+      # 而不只是「能编译」。
+      - name: 版本注入校验
+        shell: bash
+        run: |
+          want=$(tr -d '[:space:]' < VERSION)
+          got=$(./bin/cli/skillm.exe version)
+          echo "VERSION=$want"
+          echo "binary =$got"
+          case "$got" in
+            *"$want"*) ;;
+            *) echo "二进制里的版本与 VERSION 文件不一致"; exit 1 ;;
+          esac
+          ./bin/cli/skillm.exe version --json | python -c "import json,sys;d=json.load(sys.stdin);assert d['ok'] and d['data']['version']=='$want', d"
+
+      - name: e2e 契约
+        shell: bash
+        run: bash tools/e2e/e2e-contract.sh
+
+      - name: e2e 修复回归
+        shell: bash
+        run: bash tools/e2e/e2e-fixes.sh

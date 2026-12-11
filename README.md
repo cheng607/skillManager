@@ -70,7 +70,7 @@ SkillM 把这些副本收敛成一个仓库。工具的 skill 目录里只放指
 
 ### 安装包
 
-双击 `SkillM-Setup-0.2.0.exe`，向导按标准流程走：
+双击 `SkillM-Setup-<版本>.exe`（版本号见仓库根的 `VERSION` 文件），向导按标准流程走：
 
 1. **欢迎页**，说明安装范围。
 2. **安装目录**，默认 `%LOCALAPPDATA%\Programs\SkillM`，可改成任意有写权限的位置（例如 `D:\Apps\SkillM`）。
@@ -83,7 +83,7 @@ SkillM 把这些副本收敛成一个仓库。工具的 skill 目录里只放指
 脚本或批量部署可以静默安装：
 
 ```powershell
-SkillM-Setup-0.2.0.exe /S /D=D:\Apps\SkillM
+SkillM-Setup-<版本>.exe /S /D=D:\Apps\SkillM
 ```
 
 `/S` 表示静默，`/D` 指定目录，必须放在最后且不加引号。
@@ -138,6 +138,8 @@ SkillM-Setup-0.2.0.exe /S /D=D:\Apps\SkillM
 
 完整的命令清单、过滤语义、退出码、事件流与存储布局见 **[docs/cli.md](docs/cli.md)**。
 
+`skillm version` 打印版本号、提交号与构建时间（加 `--json` 输出结构化结果）；版本号来自仓库根的 `VERSION` 文件，由 `build.sh` 在链接时注入。
+
 `bin/cli/skillm.exe` 不是发行产物，需要时自行构建：`./build.sh cli`。
 
 ## 从源码构建
@@ -161,7 +163,7 @@ winget install --id NSIS.NSIS -e
 ./build.sh setup
 ```
 
-版本号默认 `0.2.0`，可用 `VERSION=0.3.0 ./build.sh setup` 覆盖；`MAKENSIS` 可指定 `makensis.exe` 的路径。安装包固定输出到 `bin/`。
+版本号来自仓库根的 `VERSION` 文件（唯一手写处，`wails.json` 与 `installer.nsi` 里的副本由单测校验一致）；临时发别的版本可用 `VERSION=0.3.0 ./build.sh setup` 覆盖，不需要改文件。`build.sh` 会把版本、提交号与构建时间注入二进制。`MAKENSIS` 可指定 `makensis.exe` 的路径，安装包固定输出到 `bin/`。
 
 ### 测试
 
@@ -210,6 +212,7 @@ skillManager/
 │   ├── engine/                                      业务引擎：plan/apply、批量、回滚、doctor、检查点
 │   ├── store/                                       仓库读写、锁、账本
 │   ├── adapter/                                     工具适配层，data/workbuddy.json 为声明式配置
+│   ├── version/                                     版本号常量，build.sh 用 -ldflags 注入
 │   ├── model/ frontmatter/ hash/ util/ wop/         数据模型、YAML 解析、指纹、路径与进程工具
 ├── web/                                             前端（原生 JS + CSS，无构建步骤，内嵌进 exe）
 ├── tools/
@@ -235,7 +238,7 @@ skillManager/
 
 - WorkBuddy 的技能列表能识别 junction skill 并正常调用；断开后消失，恢复后重新出现。
 - 批量接入与断开、跨盘 `repo move` 及回迁、跨盘 `skill remove` 与恢复均已实测通过。
-- `go vet`、`gofmt`、`go test ./...` 全绿；端到端契约 72/72，修复回归 12/12。
+- `go vet`、`gofmt`、`go test ./...` 全绿；端到端契约 72/72，修复回归 12/12。同样的检查在 CI（`.github/workflows/ci.yml`，windows-latest）上随每次推送执行。
 - 界面侧的四屏布局、批量选择、深色模式、差异弹层与进度展示经无头浏览器与真实点击验证；安装后在真实桌面启动，窗口标题为 `skillm · skill 仓库`。
 
 ## 相关文档

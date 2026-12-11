@@ -41,6 +41,7 @@ var allowedCommands = map[string]map[string]bool{
 	"unbind":     {"plan": true, "apply": true},
 	"verify":     {"": true},
 	"doctor":     {"": true},
+	"version":    {"": true},
 	"checkpoint": {"list": true, "show": true, "diff": true, "restore": true, "apply": true},
 	"recover":    {"status": true, "plan": true, "apply": true, "keep": true},
 	"batch":      {"plan": true, "apply": true},

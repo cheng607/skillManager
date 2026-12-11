@@ -15,7 +15,8 @@ go run ./cmd/skillm repo info
 ## 命令
 
 ```bash
-# 仓库
+# 版本与仓库
+skillm version                             # 版本号、提交号、构建时间；--json 可用
 skillm repo init --path D:/skills           # --path 必须显式；--here 表示"就用当前目录"
 skillm repo info
 skillm repo move --to E:/skills              # plan
