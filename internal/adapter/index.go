@@ -4,9 +4,10 @@ import "skillm/internal/util"
 
 // Index answers one question for the scan: which adapter already covers this
 // directory. Identity is physical, not textual — every existing candidate
-// directory is registered under its normalized real path and, on Windows, under
-// its volume + file-id key. Matching on the string alone is what made a tool
-// reached through a junction look like a second, unconfigured tool.
+// directory is registered under its canonical spelling (junctions followed, 8.3
+// names expanded, subst drives resolved) and, on Windows, under its volume +
+// file-id key. Matching on the string alone is what made a tool reached through
+// a junction, or named through a short path, look like a second tool.
 type Index struct {
 	byID  map[string]*Adapter
 	byKey map[string]*Adapter
@@ -55,16 +56,33 @@ func (ix *Index) put(p string, a *Adapter) {
 	}
 }
 
+// identityKeys lists every string a path can be recognized by: its own spelling,
+// the canonical spelling of that path, and the physical file id. Lookup mirrors
+// this list in the same order.
 func identityKeys(p string) []string {
 	keys := make([]string, 0, 3)
 	keys = append(keys, util.Norm(p))
-	if r, exact := util.RealPath(p); exact {
-		keys = append(keys, util.Norm(r))
+	if c, ok := util.Canonical(p); ok {
+		keys = append(keys, util.Norm(c))
 	}
 	if k, ok := util.DirKey(p); ok {
 		keys = append(keys, k)
 	}
 	return keys
+}
+
+// dirKey is the identity used wherever discovery deduplicates rows. DirKey answers
+// it for a directory that exists (volume serial + file index, which no spelling
+// can disturb); Canonical covers the rest; the raw spelling is the last resort,
+// for a path nothing can be resolved on.
+func dirKey(p string) string {
+	if k, ok := util.DirKey(p); ok {
+		return k
+	}
+	if c, ok := util.Canonical(p); ok {
+		return util.Norm(c)
+	}
+	return util.Norm(p)
 }
 
 // Lookup finds the adapter that already points at dir. The second result says
@@ -77,8 +95,8 @@ func (ix *Index) Lookup(dir string) (*Adapter, string) {
 	if a, ok := ix.byKey[util.Norm(dir)]; ok {
 		return a, "path"
 	}
-	if r, exact := util.RealPath(dir); exact {
-		if a, ok := ix.byKey[util.Norm(r)]; ok {
+	if c, ok := util.Canonical(dir); ok {
+		if a, ok := ix.byKey[util.Norm(c)]; ok {
 			return a, "path"
 		}
 	}

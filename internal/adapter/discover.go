@@ -138,12 +138,12 @@ func Discover(ix *Index) []Discovery {
 
 func discover(ix *Index) ([]Discovery, map[string]bool) {
 	var out []Discovery
-	byDir := map[string]int{}     // normalized real path → row
+	byDir := map[string]int{}     // physical directory key → row
 	byAdapter := map[string]int{} // adapter id → row
 	covered := map[string]bool{}
 
 	add := func(d Discovery) int {
-		key := util.Norm(d.ActiveDir)
+		key := dirKey(d.ActiveDir)
 		if i, ok := byDir[key]; ok {
 			out[i].Dirs = mergeDirs(out[i].Dirs, d.Dirs)
 			return i
@@ -195,7 +195,7 @@ func discover(ix *Index) ([]Discovery, map[string]bool) {
 			if !ok || !util.IsDirFollow(p) {
 				continue
 			}
-			key := util.Norm(util.RealDir(p))
+			key := dirKey(p)
 			if _, taken := byDir[key]; !taken {
 				byDir[key] = row
 			}
@@ -226,7 +226,7 @@ func discover(ix *Index) ([]Discovery, map[string]bool) {
 	}
 
 	for _, p := range hits {
-		key := util.Norm(p)
+		key := dirKey(p)
 		if _, dup := byDir[key]; dup {
 			continue
 		}

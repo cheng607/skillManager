@@ -328,13 +328,16 @@ func (a *Adapter) Candidates() []Candidate {
 			continue
 		}
 		r := p
-		// RealPath resolves junctions and symlinks; inexact means part of the
-		// path is missing, in which case the raw absolute path is the honest
-		// value to report.
+		// Canonical follows junctions and expands 8.3 short names in one call, so
+		// the diagnostic shows the directory the tool actually reads. When part of
+		// the path is missing — a dangling link, a deleted tail — RealPath still
+		// reports where it pointed, which is the answer the user needs.
 		if a.Detect.Resolve == "realpath" {
-			if s, exact := util.RealPath(p); exact {
-				r = s
+			s, ok := util.Canonical(p)
+			if !ok {
+				s, _ = util.RealPath(p)
 			}
+			r = s
 		}
 		c.Resolved = r
 		fi, err := os.Stat(r)
