@@ -10,6 +10,7 @@ import (
 	"strings"
 	"syscall"
 
+	"skillm/internal/codes"
 	"skillm/internal/model"
 	"skillm/internal/util"
 )
@@ -56,15 +57,15 @@ func CreateJunction(linkPath, target string) error {
 	cmd := exec.Command("cmd", "/c", "mklink", "/J", tmp, filepath.FromSlash(target))
 	out, err := cmd.CombinedOutput()
 	if err != nil {
-		return fmt.Errorf("E_LINK_FAILED: mklink /J %s -> %s: %v: %s", linkPath, target, err, strings.TrimSpace(string(out)))
+		return codes.Errorf(codes.LinkFailed, "mklink /J %s -> %s: %v: %s", linkPath, target, err, strings.TrimSpace(string(out)))
 	}
 	if !IsJunction(tmp) {
 		_ = removeAny(tmp)
-		return fmt.Errorf("E_LINK_FAILED: temporary link %s is not a junction", tmp)
+		return codes.Errorf(codes.LinkFailed, "temporary link %s is not a junction", tmp)
 	}
 	if err = os.Rename(tmp, linkPath); err != nil {
 		_ = removeAny(tmp)
-		return fmt.Errorf("E_LINK_FAILED: rename temp link to %s: %w", linkPath, err)
+		return codes.Errorf(codes.LinkFailed, "rename temp link to %s: %w", linkPath, err)
 	}
 	return nil
 }
@@ -72,7 +73,7 @@ func CreateJunction(linkPath, target string) error {
 // RemoveLink deletes a junction/reparse point itself, never its target.
 func RemoveLink(path string) error {
 	if !IsJunction(path) {
-		return fmt.Errorf("E_PRECHECK_FAILED: %s is not a junction", path)
+		return codes.Errorf(codes.PrecheckFailed, "%s is not a junction", path)
 	}
 	return os.Remove(path)
 }
@@ -88,22 +89,22 @@ func removeAny(path string) error {
 func Precheck(op model.WriteOp) error {
 	if op.Precheck.NotExists {
 		if _, err := os.Lstat(op.Path); err == nil {
-			return fmt.Errorf("E_PRECHECK_FAILED: target already exists: %s", op.Path)
+			return codes.Errorf(codes.PrecheckFailed, "target already exists: %s", op.Path)
 		}
 	}
 	if op.Precheck.TargetNotExists {
 		if _, err := os.Lstat(op.Target); err == nil {
-			return fmt.Errorf("E_PRECHECK_FAILED: rename target already exists: %s", op.Target)
+			return codes.Errorf(codes.PrecheckFailed, "rename target already exists: %s", op.Target)
 		}
 	}
 	if op.Precheck.IsJunction {
 		if !IsJunction(op.Path) {
-			return fmt.Errorf("E_PRECHECK_FAILED: expected a junction at %s", op.Path)
+			return codes.Errorf(codes.PrecheckFailed, "expected a junction at %s", op.Path)
 		}
 		if op.Precheck.Target != "" {
 			t, err := ReadTarget(op.Path)
 			if err != nil || !util.SamePath(t, op.Precheck.Target) {
-				return fmt.Errorf("E_PRECHECK_FAILED: junction %s points elsewhere (got %q, want %q)", op.Path, t, op.Precheck.Target)
+				return codes.Errorf(codes.PrecheckFailed, "junction %s points elsewhere (got %q, want %q)", op.Path, t, op.Precheck.Target)
 			}
 		}
 	}
@@ -134,7 +135,7 @@ func ExecuteTracked(ops []model.WriteOp, log func(string), hook func(index int, 
 					return done, err
 				}
 				if err = copyPath(op.Backup.From, op.Backup.To); err != nil {
-					return done, fmt.Errorf("E_BACKUP_FAILED: %w", err)
+					return done, codes.Errorf(codes.BackupFailed, "%w", err)
 				}
 			}
 		}
@@ -170,7 +171,7 @@ func ExecuteTracked(ops []model.WriteOp, log func(string), hook func(index int, 
 		case "dir.remove.empty":
 			err = os.Remove(op.Path)
 		default:
-			err = fmt.Errorf("E_UNSUPPORTED_OP: %s", op.Op)
+			err = codes.Errorf(codes.UnsupportedOp, "%s", op.Op)
 		}
 		log(fmt.Sprintf("op=%s path=%s err=%v", op.Op, op.Path, err))
 		if err != nil {
@@ -234,7 +235,7 @@ func RollbackTracked(done []model.WriteOp, log func(string), hook func(index int
 				// than destroying user data.
 				err = os.Remove(op.Path)
 			} else {
-				err = fmt.Errorf("E_NO_BACKUP: %s was written without a backup; cannot undo safely", op.Path)
+				err = codes.Errorf(codes.NoBackup, "%s was written without a backup; cannot undo safely", op.Path)
 			}
 		case "file.remove":
 			if op.Backup != nil {
@@ -290,15 +291,15 @@ func gitClone(op model.WriteOp) error {
 	// arbitrary git behaviour (e.g. --upload-pack, --config, or a leading '-').
 	if url == "" || strings.HasPrefix(url, "-") || strings.ContainsAny(url, "\r\n") {
 		_ = removeAny(target)
-		return fmt.Errorf("E_GIT_CLONE_FAILED: invalid repository URL %q", url)
+		return codes.Errorf(codes.GitCloneFailed, "invalid repository URL %q", url)
 	}
 	if !strings.Contains(url, "://") && !strings.HasPrefix(url, "git@") && !filepath.IsAbs(url) {
 		_ = removeAny(target)
-		return fmt.Errorf("E_GIT_CLONE_FAILED: URL must be http(s)://, git@… or an absolute path")
+		return codes.Errorf(codes.GitCloneFailed, "URL must be http(s)://, git@… or an absolute path")
 	}
 	if strings.HasPrefix(ref, "-") || strings.ContainsAny(ref, "\r\n") {
 		_ = removeAny(target)
-		return fmt.Errorf("E_GIT_CLONE_FAILED: invalid ref %q", ref)
+		return codes.Errorf(codes.GitCloneFailed, "invalid ref %q", ref)
 	}
 	args := []string{"clone", "--depth", "1"}
 	// "git" is the legacy marker older plans stored in Kind instead of the ref;
@@ -312,11 +313,11 @@ func gitClone(op model.WriteOp) error {
 	cmd := exec.Command("git", args...)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		_ = removeAny(target)
-		return fmt.Errorf("E_GIT_CLONE_FAILED: %v: %s", err, strings.TrimSpace(string(out)))
+		return codes.Errorf(codes.GitCloneFailed, "%v: %s", err, strings.TrimSpace(string(out)))
 	}
 	if _, err := os.Stat(filepath.Join(op.Target, "SKILL.md")); err != nil {
 		_ = removeAny(op.Target)
-		return fmt.Errorf("E_FRONTMATTER: cloned repository has no SKILL.md at root")
+		return codes.Errorf(codes.Frontmatter, "cloned repository has no SKILL.md at root")
 	}
 	return nil
 }

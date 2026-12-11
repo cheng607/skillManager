@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"skillm/internal/codes"
 	"skillm/internal/hash"
 	"skillm/internal/model"
 	"skillm/internal/util"
@@ -20,9 +21,9 @@ import (
 
 // cpConflict is one reason a checkpoint cannot be restored automatically.
 type cpConflict struct {
-	Code string `json:"code"`
-	Msg  string `json:"msg"`
-	Hint string `json:"hint,omitempty"`
+	Code codes.Code `json:"code"`
+	Msg  string     `json:"msg"`
+	Hint string     `json:"hint,omitempty"`
 }
 
 // checkpointConflicts compares the checkpoint's claimed post-state with both
@@ -33,7 +34,7 @@ func (e *Engine) checkpointConflicts(cp *model.Checkpoint, l *model.Ledger) []cp
 	current, _ := util.HashJSON(l)
 	if current != cp.PostState.LedgerHash {
 		out = append(out, cpConflict{
-			Code: "E_LEDGER_DRIFT", Msg: "账本自该检查点后发生变化",
+			Code: codes.LedgerDrift, Msg: "账本自该检查点后发生变化",
 			Hint: "先处理较新的检查点，或手动消除账本漂移后再恢复",
 		})
 	}
@@ -41,32 +42,32 @@ func (e *Engine) checkpointConflicts(cp *model.Checkpoint, l *model.Ledger) []cp
 		switch op.Op {
 		case "link.create":
 			if !wop.IsJunction(op.Path) {
-				out = append(out, cpConflict{Code: "E_LINK_MISSING", Msg: "链接已不存在：" + op.Path, Hint: "手动恢复该链接后再试"})
+				out = append(out, cpConflict{Code: codes.LinkMissing, Msg: "链接已不存在：" + op.Path, Hint: "手动恢复该链接后再试"})
 				break
 			}
 			if t, err := wop.ReadTarget(op.Path); err != nil || !util.SamePath(t, op.Target) {
-				out = append(out, cpConflict{Code: "E_LINK_DRIFT", Msg: "链接指向已改变：" + op.Path, Hint: "链接当前指向与检查点记录不一致"})
+				out = append(out, cpConflict{Code: codes.LinkDrift, Msg: "链接指向已改变：" + op.Path, Hint: "链接当前指向与检查点记录不一致"})
 			}
 		case "link.remove":
 			if wop.IsJunction(op.Path) {
-				out = append(out, cpConflict{Code: "E_LINK_OCCUPIED", Msg: "该位置已有新链接：" + op.Path, Hint: "先断开新链接"})
+				out = append(out, cpConflict{Code: codes.LinkOccupied, Msg: "该位置已有新链接：" + op.Path, Hint: "先断开新链接"})
 			}
 		case "rename", "dir.move":
 			if _, err := os.Lstat(op.Target); err != nil {
-				out = append(out, cpConflict{Code: "E_PATH_MISSING", Msg: "移动目标不存在：" + op.Target, Hint: "原目录可能已被手动删除"})
+				out = append(out, cpConflict{Code: codes.PathMissing, Msg: "移动目标不存在：" + op.Target, Hint: "原目录可能已被手动删除"})
 			}
 		case "dir.copy":
 			if _, err := os.Stat(op.Target); err != nil {
-				out = append(out, cpConflict{Code: "E_PATH_MISSING", Msg: "副本不存在：" + op.Target})
+				out = append(out, cpConflict{Code: codes.PathMissing, Msg: "副本不存在：" + op.Target})
 			}
 		case "file.write":
 			b, err := os.ReadFile(op.Path)
 			if err != nil || string(b) != op.Content {
-				out = append(out, cpConflict{Code: "E_FILE_DRIFT", Msg: "文件内容已变化：" + op.Path, Hint: "配置被其他进程改写"})
+				out = append(out, cpConflict{Code: codes.FileDrift, Msg: "文件内容已变化：" + op.Path, Hint: "配置被其他进程改写"})
 			}
 		case "dir.remove":
 			if pathExists(op.Path) {
-				out = append(out, cpConflict{Code: "E_PATH_OCCUPIED", Msg: "已删除的目录又出现：" + op.Path})
+				out = append(out, cpConflict{Code: codes.PathOccupied, Msg: "已删除的目录又出现：" + op.Path})
 			}
 		}
 	}
@@ -93,7 +94,7 @@ func (e *Engine) inverseOps(cp *model.Checkpoint) ([]model.WriteOp, error) {
 				}
 			}
 			if target == "" {
-				return nil, errf("E_PLAN_STALE", "checkpoint %s has no target for link.remove; cannot restore", cp.ID)
+				return nil, errf(codes.PlanStale, "checkpoint %s has no target for link.remove; cannot restore", cp.ID)
 			}
 			inverse = append(inverse, model.WriteOp{
 				Op: "link.create", Path: op.Path, Target: target, Kind: "junction",
@@ -130,14 +131,14 @@ func (e *Engine) inverseOps(cp *model.Checkpoint) ([]model.WriteOp, error) {
 			if b, err := os.ReadFile(op.Path); err == nil && string(b) != op.Content {
 				break
 			}
-			return nil, errf("E_PLAN_STALE", "checkpoint %s has no backup for %s; restore manually", cp.ID, op.Path)
+			return nil, errf(codes.PlanStale, "checkpoint %s has no backup for %s; restore manually", cp.ID, op.Path)
 		case "file.remove":
 			if op.Backup == nil {
-				return nil, errf("E_UNSUPPORTED_OP", "checkpoint %s removed %s without a backup; cannot restore", cp.ID, op.Path)
+				return nil, errf(codes.UnsupportedOp, "checkpoint %s removed %s without a backup; cannot restore", cp.ID, op.Path)
 			}
 			b, err := os.ReadFile(op.Backup.To)
 			if err != nil {
-				return nil, errf("E_PLAN_STALE", "backup for %s is missing: %v", op.Path, err)
+				return nil, errf(codes.PlanStale, "backup for %s is missing: %v", op.Path, err)
 			}
 			backupDir := filepath.Join(e.Store.BackupsDir, util.CheckpointID())
 			inverse = append(inverse, model.WriteOp{
@@ -149,9 +150,9 @@ func (e *Engine) inverseOps(cp *model.Checkpoint) ([]model.WriteOp, error) {
 		case "dir.remove.empty":
 			inverse = append(inverse, model.WriteOp{Op: "mkdir", Path: op.Path})
 		case "dir.remove":
-			return nil, errf("E_UNSUPPORTED_OP", "checkpoint %s contains a destructive dir.remove; restore manually", cp.ID)
+			return nil, errf(codes.UnsupportedOp, "checkpoint %s contains a destructive dir.remove; restore manually", cp.ID)
 		default:
-			return nil, errf("E_UNSUPPORTED_OP", "checkpoint %s contains op %s that cannot be restored", cp.ID, op.Op)
+			return nil, errf(codes.UnsupportedOp, "checkpoint %s contains op %s that cannot be restored", cp.ID, op.Op)
 		}
 	}
 	return inverse, nil
@@ -319,26 +320,26 @@ func (e *Engine) checkGitSource(url, ref string) error {
 		args = append(args, ref)
 	}
 	out, code, err := gitRunBounded(gitCheckTimeout, "", args...)
-	fail := func(c, msg string, hint string) error {
+	fail := func(c codes.Code, msg string, hint string) error {
 		be := errf(c, "%s", msg)
 		be.Hint = hint
 		return be
 	}
 	switch {
 	case err != nil && code == 2 && ref != "":
-		return fail("E_GIT_REF_NOT_FOUND", fmt.Sprintf("远端 %s 没有分支或标签 %q", url, ref),
+		return fail(codes.GitRefNotFound, fmt.Sprintf("远端 %s 没有分支或标签 %q", url, ref),
 			"用 `git ls-remote --heads "+url+"` 查看分支，标签加 --tags；分支名区分大小写")
 	case err != nil && code == 2:
-		return fail("E_GIT_SOURCE", fmt.Sprintf("%s 没有可克隆的分支", url),
+		return fail(codes.GitSource, fmt.Sprintf("%s 没有可克隆的分支", url),
 			"空仓库无法 clone；确认这是代码仓库而不是普通目录")
 	case err != nil:
 		detail := firstLine(out)
 		if detail == "" {
 			detail = firstLine(err.Error())
 		}
-		return fail("E_GIT_SOURCE", fmt.Sprintf("无法访问仓库 %s", url), "git 输出："+detail)
+		return fail(codes.GitSource, fmt.Sprintf("无法访问仓库 %s", url), "git 输出："+detail)
 	case strings.TrimSpace(out) == "":
-		return fail("E_GIT_SOURCE", fmt.Sprintf("%s 没有可克隆的引用", url), "空仓库无法 clone")
+		return fail(codes.GitSource, fmt.Sprintf("%s 没有可克隆的引用", url), "空仓库无法 clone")
 	}
 	return nil
 }
@@ -348,16 +349,16 @@ func (e *Engine) checkGitSource(url, ref string) error {
 // the source commit so upstream comparison stays possible.
 func (e *Engine) SkillGitPlan(rawURL, as, ref string) (*model.Plan, error) {
 	if _, err := exec.LookPath("git"); err != nil {
-		return nil, errf("E_GIT_MISSING", "git executable not found in PATH")
+		return nil, errf(codes.GitMissing, "git executable not found in PATH")
 	}
 	url := strings.TrimSpace(rawURL)
 	if url == "" || strings.ContainsAny(url, "\r\n") {
-		return nil, errf("E_USAGE", "git URL is empty or invalid")
+		return nil, errf(codes.Usage, "git URL is empty or invalid")
 	}
 	// Only network URLs and local absolute paths are accepted. A bare local
 	// name could be resolved to a different cwd by git than by us.
 	if !strings.Contains(url, "://") && !strings.HasPrefix(url, "git@") && !filepath.IsAbs(url) {
-		return nil, errf("E_USAGE", "git URL must be http(s)://, git@… or an absolute local path")
+		return nil, errf(codes.Usage, "git URL must be http(s)://, git@… or an absolute local path")
 	}
 	p, err := e.Store.RepoPath()
 	if err != nil {
@@ -369,11 +370,11 @@ func (e *Engine) SkillGitPlan(rawURL, as, ref string) (*model.Plan, error) {
 		name = strings.TrimPrefix(name, "git@") // git@host:org/name → name
 	}
 	if name == "" || name == "." || strings.ContainsAny(name, `/\:`) || name == ".skillm" {
-		return nil, errf("E_USAGE", "invalid skill name %q from git URL", name)
+		return nil, errf(codes.Usage, "invalid skill name %q from git URL", name)
 	}
 	dst := filepath.Join(p, name)
 	if _, err := os.Lstat(dst); err == nil {
-		return nil, errf("E_PRECHECK_FAILED", "repo already has %s", dst)
+		return nil, errf(codes.PrecheckFailed, "repo already has %s", dst)
 	}
 	// Ask the remote before promising anything: a plain folder or a mistyped
 	// branch has to fail here, while the user is still looking at the preview.
@@ -413,7 +414,7 @@ func (e *Engine) SkillGitPlan(rawURL, as, ref string) (*model.Plan, error) {
 // HEAD and reports local content changes since import.
 func (e *Engine) SkillUpstream(id string) (map[string]any, error) {
 	if _, err := exec.LookPath("git"); err != nil {
-		return nil, errf("E_GIT_MISSING", "git executable not found in PATH")
+		return nil, errf(codes.GitMissing, "git executable not found in PATH")
 	}
 	p, err := e.Store.RepoPath()
 	if err != nil {
@@ -425,7 +426,7 @@ func (e *Engine) SkillUpstream(id string) (map[string]any, error) {
 	}
 	m, ok := meta.Skills[id]
 	if !ok || m.Source.Type != "git" || m.Source.From == "" {
-		return nil, errf("E_UNSUPPORTED", "%s is not a git-sourced skill", id)
+		return nil, errf(codes.Unsupported, "%s is not a git-sourced skill", id)
 	}
 	dir := filepath.Join(p, id)
 	localCommit, localErr := gitRun(dir, "rev-parse", "HEAD")

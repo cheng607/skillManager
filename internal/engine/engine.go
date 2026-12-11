@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"skillm/internal/adapter"
+	"skillm/internal/codes"
 	"skillm/internal/frontmatter"
 	"skillm/internal/hash"
 	"skillm/internal/model"
@@ -22,15 +23,15 @@ import (
 
 // BizError is a blocking, coded error. Warnings never use this type.
 type BizError struct {
-	Code string
+	Code codes.Code
 	Msg  string
 	Path string
 	Hint string
 }
 
-func (e *BizError) Error() string { return e.Code + ": " + e.Msg }
+func (e *BizError) Error() string { return string(e.Code) + ": " + e.Msg }
 
-func errf(code, format string, args ...any) *BizError {
+func errf(code codes.Code, format string, args ...any) *BizError {
 	return &BizError{Code: code, Msg: fmt.Sprintf(format, args...)}
 }
 
@@ -83,13 +84,13 @@ func (e *Engine) RepoInit(path string, force bool) (map[string]any, error) {
 	if strings.TrimSpace(path) == "" {
 		// Never fall back to the working directory: running this by accident in
 		// a project folder used to turn it into a repository with no prompt.
-		be := errf("E_USAGE", "repo init 需要显式路径")
+		be := errf(codes.Usage, "repo init 需要显式路径")
 		be.Hint = "传 --path <目录>；要在当前目录初始化请加 --here"
 		return nil, be
 	}
 	p, err := util.Abs(path)
 	if err != nil {
-		return nil, errf("E_USAGE", "invalid path %q: %v", path, err)
+		return nil, errf(codes.Usage, "invalid path %q: %v", path, err)
 	}
 	identity := filepath.Join(p, ".skillm", "repo.json")
 	if _, err := os.Stat(identity); err == nil && !force {
@@ -105,7 +106,7 @@ func (e *Engine) RepoInit(path string, force bool) (map[string]any, error) {
 		return map[string]any{"path": p, "id": r.ID, "alreadyInitialized": true, "switched": switched}, nil
 	}
 	if fi, err := os.Stat(p); err == nil && !fi.IsDir() {
-		return nil, errf("E_USAGE", "%s exists but is not a directory", p)
+		return nil, errf(codes.Usage, "%s exists but is not a directory", p)
 	}
 
 	r := model.Repo{Schema: 1, ID: util.ShortID(), CreatedAt: util.Now()}
@@ -145,7 +146,7 @@ func (e *Engine) RepoInit(path string, force bool) (map[string]any, error) {
 	}, func() error {
 		got, err := e.Store.LoadConfig()
 		if err != nil || !util.SamePath(got.RepoPath, p) {
-			return errf("E_VERIFY_FAILED", "config does not point at the new repository")
+			return errf(codes.VerifyFailed, "config does not point at the new repository")
 		}
 		return nil
 	})
@@ -182,7 +183,7 @@ func (e *Engine) activateRepo(p string) (bool, error) {
 	}, func() error {
 		got, err := e.Store.LoadConfig()
 		if err != nil || !util.SamePath(got.RepoPath, p) {
-			return errf("E_VERIFY_FAILED", "config does not point at %s", p)
+			return errf(codes.VerifyFailed, "config does not point at %s", p)
 		}
 		return nil
 	})
@@ -345,7 +346,7 @@ func normalizeState(raw string) (string, error) {
 	case "off", "false", "disabled", "disable":
 		return "off", nil
 	}
-	return "", errf("E_USAGE", "invalid --state %q: expected on or off", raw)
+	return "", errf(codes.Usage, "invalid --state %q: expected on or off", raw)
 }
 
 // matchSkillFilter applies group, state and free-text filters to one row.
@@ -408,26 +409,26 @@ func (e *Engine) SkillAddPlan(srcRaw, as string, move bool) (*model.Plan, error)
 	}
 	fi, err := os.Stat(src)
 	if err != nil || !fi.IsDir() {
-		return nil, errf("E_USAGE", "source folder not found: %s", src)
+		return nil, errf(codes.Usage, "source folder not found: %s", src)
 	}
 	name := as
 	if name == "" {
 		name = filepath.Base(src)
 	}
 	if name == "" || name == "." || strings.ContainsAny(name, `/\:`) || name == ".skillm" {
-		return nil, errf("E_USAGE", "invalid skill name %q", name)
+		return nil, errf(codes.Usage, "invalid skill name %q", name)
 	}
 	if _, err := os.Stat(filepath.Join(src, "SKILL.md")); err != nil {
-		return nil, errf("E_FRONTMATTER", "%s has no SKILL.md", src)
+		return nil, errf(codes.Frontmatter, "%s has no SKILL.md", src)
 	}
 	dst := filepath.Join(p, name)
 	if _, err := os.Lstat(dst); err == nil {
-		return nil, errf("E_PRECHECK_FAILED", "repo already has %s", dst)
+		return nil, errf(codes.PrecheckFailed, "repo already has %s", dst)
 	}
 	// Importing a folder that already lives inside the repo would copy the
 	// repo into itself. Refuse before anything touches the disk.
 	if util.SamePath(src, p) || strings.HasPrefix(strings.ToLower(src)+string(filepath.Separator), strings.ToLower(p)+string(filepath.Separator)) {
-		return nil, errf("E_USAGE", "%s is already inside the repo (%s)", src, p)
+		return nil, errf(codes.Usage, "%s is already inside the repo (%s)", src, p)
 	}
 	// Two import modes, both transactional:
 	//   copy (default) — the repo takes a snapshot; the source folder stays put
@@ -587,7 +588,7 @@ func (e *Engine) loadTool(id string) (*adapter.Adapter, error) {
 		return nil, err
 	}
 	if a.Link.Preferred != "junction" {
-		return nil, errf("E_UNSUPPORTED_TOOL", "%s requires %s; copy is forbidden", id, a.Link.Preferred)
+		return nil, errf(codes.UnsupportedTool, "%s requires %s; copy is forbidden", id, a.Link.Preferred)
 	}
 	return a, nil
 }
@@ -602,11 +603,11 @@ func (e *Engine) BindPlan(skill, tool string) (*model.Plan, []model.Warning, err
 	}
 	skillDir := filepath.Join(p, skill)
 	if fi, err := os.Stat(skillDir); err != nil || !fi.IsDir() {
-		return nil, nil, errf("E_USAGE", "skill %q not found in repo", skill)
+		return nil, nil, errf(codes.Usage, "skill %q not found in repo", skill)
 	}
 	if meta, mErr := e.Store.LoadMeta(p); mErr == nil {
 		if sm, ok := meta.Skills[skill]; ok && !sm.Enabled {
-			return nil, nil, errf("E_PRECHECK_FAILED", "skill %q is disabled; enable it before binding", skill)
+			return nil, nil, errf(codes.PrecheckFailed, "skill %q is disabled; enable it before binding", skill)
 		}
 	}
 	a, err := e.loadTool(tool)
@@ -653,7 +654,7 @@ func (e *Engine) BindPlan(skill, tool string) (*model.Plan, []model.Warning, err
 					return plan, fmWarnings, nil
 				}
 			}
-			be := errf("E_PRECHECK_FAILED", "%s is occupied by a foreign entry", linkPath)
+			be := errf(codes.PrecheckFailed, "%s is occupied by a foreign entry", linkPath)
 			be.Hint = "remove or rename the conflicting directory before binding"
 			return nil, nil, be
 		}
@@ -664,7 +665,7 @@ func (e *Engine) BindPlan(skill, tool string) (*model.Plan, []model.Warning, err
 	// ledger-owned projection is a conflict, so refuse here instead of letting
 	// the user confirm a plan that cannot run.
 	if _, err := os.Lstat(linkPath); err == nil {
-		be := errf("E_PRECHECK_FAILED", "%s already exists but is not a projection of this repo", linkPath)
+		be := errf(codes.PrecheckFailed, "%s already exists but is not a projection of this repo", linkPath)
 		be.Hint = "remove or rename that folder; if it looks like a stale projection of skillm's own, run `skillm verify` first"
 		be.Path = linkPath
 		return nil, nil, be
@@ -752,11 +753,11 @@ func (e *Engine) BindApply(planID string) (map[string]any, []model.Warning, erro
 	ignore := decodeIgnore(plan.Payload["ignore"])
 	var warnings []model.Warning
 	if !wop.IsJunction(path) {
-		return fail("verify.junction", errf("E_VERIFY_FAILED", "%s is not a junction after apply", path))
+		return fail("verify.junction", errf(codes.VerifyFailed, "%s is not a junction after apply", path))
 	}
 	gotTarget, err := wop.ReadTarget(path)
 	if err != nil || !util.SamePath(gotTarget, target) {
-		return fail("verify.target", errf("E_VERIFY_FAILED", "junction target mismatch: got %q want %q", gotTarget, target))
+		return fail("verify.target", errf(codes.VerifyFailed, "junction target mismatch: got %q want %q", gotTarget, target))
 	}
 	readBack := ""
 	verifyReadBack := plan.Payload["verifyReadBack"] != "false" // default true for older plans
@@ -764,10 +765,10 @@ func (e *Engine) BindApply(planID string) (map[string]any, []model.Warning, erro
 		var err error
 		readBack, err = hash.ContentHash(path, ignore)
 		if err != nil {
-			return fail("verify.readBack", errf("E_VERIFY_FAILED", "cannot read back through junction: %v", err))
+			return fail("verify.readBack", errf(codes.VerifyFailed, "cannot read back through junction: %v", err))
 		}
 		if readBack != ch {
-			return fail("verify.contentHash", errf("E_VERIFY_FAILED", "content hash mismatch through junction: got %s want %s", readBack, ch))
+			return fail("verify.contentHash", errf(codes.VerifyFailed, "content hash mismatch through junction: got %s want %s", readBack, ch))
 		}
 	}
 
@@ -781,7 +782,7 @@ func (e *Engine) BindApply(planID string) (map[string]any, []model.Warning, erro
 		return fail("bind.loadLedger", err)
 	}
 	if l.RepoID != "" && repoID != "" && l.RepoID != repoID {
-		return fail("bind.repoMismatch", errf("E_REPO_MISMATCH", "ledger belongs to another repo (%s != %s)", l.RepoID, repoID))
+		return fail("bind.repoMismatch", errf(codes.RepoMismatch, "ledger belongs to another repo (%s != %s)", l.RepoID, repoID))
 	}
 	l.RepoID = repoID
 	entry := model.Entry{
@@ -842,14 +843,14 @@ func (e *Engine) UnbindPlan(skill, tool string) (*model.Plan, error) {
 		}
 	}
 	if found == nil {
-		return nil, errf("E_NOT_IN_LEDGER", "no ledger entry %s; refusing to touch foreign paths", id)
+		return nil, errf(codes.NotInLedger, "no ledger entry %s; refusing to touch foreign paths", id)
 	}
 	if !wop.IsJunction(found.Path) {
-		return nil, errf("E_PRECHECK_FAILED", "%s is no longer a junction (externally replaced)", found.Path)
+		return nil, errf(codes.PrecheckFailed, "%s is no longer a junction (externally replaced)", found.Path)
 	}
 	t, err := wop.ReadTarget(found.Path)
 	if err != nil || !util.SamePath(t, found.Target) {
-		return nil, errf("E_PRECHECK_FAILED", "%s now points at %q, expected %q", found.Path, t, found.Target)
+		return nil, errf(codes.PrecheckFailed, "%s now points at %q, expected %q", found.Path, t, found.Target)
 	}
 	op := model.WriteOp{
 		Op: "link.remove", Path: found.Path, Target: found.Target, Kind: "junction",
@@ -898,7 +899,7 @@ func (e *Engine) UnbindApply(planID string) (map[string]any, error) {
 		path = plan.Ops[0].Path
 	}
 	if _, err := os.Lstat(path); err == nil {
-		return fail("verify.unbind", errf("E_VERIFY_FAILED", "%s still exists after unbind", path))
+		return fail("verify.unbind", errf(codes.VerifyFailed, "%s still exists after unbind", path))
 	}
 	l, err := e.Store.LoadLedger()
 	if err != nil {
@@ -1043,7 +1044,7 @@ func (e *Engine) checkToolKnown(tool string, l *model.Ledger) error {
 			return nil
 		}
 	}
-	be := errf("E_UNSUPPORTED_TOOL", "没有名为 %q 的工具", tool)
+	be := errf(codes.UnsupportedTool, "没有名为 %q 的工具", tool)
 	switch {
 	case adapter.Hidden(tool):
 		be.Hint = "该内置工具已被移除，`skillm tool adapter restore --tool " + tool + "` 可恢复"
@@ -1092,7 +1093,7 @@ func (e *Engine) Doctor() (map[string]any, error) {
 		return nil, err
 	}
 	if bad, _ := ver["bad"].(int); bad > 0 {
-		warnings = append(warnings, model.Warning{Code: "W_DRIFT", Msg: fmt.Sprintf("%d binding(s) drifted; run verify", bad)})
+		warnings = append(warnings, model.Warning{Code: codes.WDrift, Msg: fmt.Sprintf("%d binding(s) drifted; run verify", bad)})
 	}
 	// Cross-reference checks (meta vs disk vs tool dirs vs frontmatter). These
 	// are the ones verify cannot see, and their absence used to make a broken
@@ -1113,12 +1114,12 @@ func (e *Engine) Doctor() (map[string]any, error) {
 	rec, recErr := e.RecoveryStatus()
 	if recErr == nil {
 		if n, _ := rec["count"].(int); n > 0 {
-			warnings = append(warnings, model.Warning{Code: "E_RECOVERY_PENDING", Msg: fmt.Sprintf("%d unfinished transaction(s); run recover status", n)})
+			warnings = append(warnings, model.Warning{Code: codes.WRecoveryPending, Msg: fmt.Sprintf("%d unfinished transaction(s); run recover status", n)})
 		} else if lk, ok := rec["lock"].(*LockInfo); ok && lk != nil && !lk.Alive {
-			warnings = append(warnings, model.Warning{Code: "W_STALE_LOCK", Msg: fmt.Sprintf("stale lock from dead pid %d; run recover status", lk.PID)})
+			warnings = append(warnings, model.Warning{Code: codes.WStaleLock, Msg: fmt.Sprintf("stale lock from dead pid %d; run recover status", lk.PID)})
 		}
 		if c, _ := rec["corruptLines"].(int); c > 0 {
-			warnings = append(warnings, model.Warning{Code: "W_LOG_CORRUPT", Msg: fmt.Sprintf("%d unreadable audit line(s); recovery view may be incomplete", c)})
+			warnings = append(warnings, model.Warning{Code: codes.WLogCorrupt, Msg: fmt.Sprintf("%d unreadable audit line(s); recovery view may be incomplete", c)})
 		}
 	}
 	return map[string]any{
@@ -1207,7 +1208,7 @@ func (e *Engine) CheckpointApply(planID string) (map[string]any, error) {
 	}
 	current, _ := util.HashJSON(l)
 	if current != cp.PostState.LedgerHash {
-		return nil, errf("E_PLAN_STALE", "ledger drifted since restore plan was made")
+		return nil, errf(codes.PlanStale, "ledger drifted since restore plan was made")
 	}
 	lock, err := e.Store.AcquireLock("checkpoint.apply " + planID)
 	if err != nil {
@@ -1338,14 +1339,14 @@ func readFrontmatter(path string, spec adapter.Frontmatter) frontmatterDoc {
 		if os.IsNotExist(err) {
 			msg = "SKILL.md not found: " + path
 		}
-		out.Warnings = append(out.Warnings, model.Warning{Code: "E_FRONTMATTER", Msg: msg})
+		out.Warnings = append(out.Warnings, model.Warning{Code: codes.WFrontmatter, Msg: msg})
 		return out
 	}
 	out.Flat, out.Tree = doc.Flat, doc.Tree
 	for _, key := range spec.Required {
 		if strings.TrimSpace(out.Flat[key]) == "" {
 			out.Warnings = append(out.Warnings, model.Warning{
-				Code: "E_FRONTMATTER", Msg: fmt.Sprintf("required frontmatter key %q is missing", key),
+				Code: codes.Frontmatter, Msg: fmt.Sprintf("required frontmatter key %q is missing", key),
 			})
 		}
 	}

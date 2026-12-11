@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"skillm/internal/adapter"
+	"skillm/internal/codes"
 	"skillm/internal/model"
 	"skillm/internal/wop"
 )
@@ -200,13 +201,13 @@ func TestDoctorReportsCrossReferenceProblems(t *testing.T) {
 	if !ok {
 		t.Fatalf("doctor has no checks list: %+v", doc["checks"])
 	}
-	codes := map[string]bool{}
+	got := map[codes.Code]bool{}
 	for _, f := range findings {
-		codes[f.Code] = true
+		got[f.Code] = true
 	}
-	for _, want := range []string{"W_META_GHOST", "W_ORPHAN_DIR", "W_FRONTMATTER", "W_FOREIGN_ENTRY"} {
-		if !codes[want] {
-			t.Errorf("doctor did not report %s (got %v)", want, codes)
+	for _, want := range []codes.Code{codes.WMetaGhost, codes.WOrphanDir, codes.WFrontmatter, codes.WForeignEntry} {
+		if !got[want] {
+			t.Errorf("doctor did not report %s (got %v)", want, got)
 		}
 	}
 	warns, _ := doc["warnings"].([]model.Warning)

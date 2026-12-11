@@ -7,13 +7,13 @@ package adapter
 import (
 	"embed"
 	"encoding/json"
-	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
 
+	"skillm/internal/codes"
 	"skillm/internal/frontmatter"
 	"skillm/internal/util"
 )
@@ -138,7 +138,7 @@ func UserPath(id string) (string, bool) {
 func Builtin(id string) (*Adapter, error) {
 	b, err := files.ReadFile("data/" + id + ".json")
 	if err != nil {
-		return nil, fmt.Errorf("E_UNSUPPORTED_TOOL: no adapter named %s", id)
+		return nil, codes.Errorf(codes.UnsupportedTool, "no adapter named %s", id)
 	}
 	a, err := decode(b, id)
 	if err != nil {
@@ -153,7 +153,7 @@ func Load(id string) (*Adapter, error) {
 	if p, ok := userFile(id); ok {
 		b, err := os.ReadFile(p)
 		if err != nil {
-			return nil, fmt.Errorf("E_ADAPTER_INVALID: cannot read %s: %w", p, err)
+			return nil, codes.Errorf(codes.AdapterInvalid, "cannot read %s: %w", p, err)
 		}
 		a, err := decode(b, id)
 		if err != nil {
@@ -278,10 +278,10 @@ func Parse(b []byte) (*Adapter, error) {
 		ID string `json:"id"`
 	}
 	if err := json.Unmarshal(b, &probe); err != nil {
-		return nil, fmt.Errorf("E_ADAPTER_INVALID: invalid JSON: %w", err)
+		return nil, codes.Errorf(codes.AdapterInvalid, "invalid JSON: %w", err)
 	}
 	if strings.TrimSpace(probe.ID) == "" {
-		return nil, fmt.Errorf("E_ADAPTER_INVALID: id is required")
+		return nil, codes.Errorf(codes.AdapterInvalid, "id is required")
 	}
 	return decode(b, probe.ID)
 }
@@ -298,7 +298,7 @@ func Save(a *Adapter) (string, error) {
 	}
 	fsDir := filepath.FromSlash(dir)
 	if err := os.MkdirAll(fsDir, 0o755); err != nil {
-		return "", fmt.Errorf("E_ADAPTER_INVALID: cannot create %s: %w", dir, err)
+		return "", codes.Errorf(codes.AdapterInvalid, "cannot create %s: %w", dir, err)
 	}
 	p := filepath.Join(fsDir, a.ID+".json")
 	if err := util.WriteJSONAtomic(p, a); err != nil {
@@ -381,13 +381,13 @@ func (a *Adapter) Probe() error {
 		a.InUse = c.Marker
 		return nil
 	}
-	return fmt.Errorf("E_TOOL_NOT_DETECTED: %s skills directory not found", a.ID)
+	return codes.Errorf(codes.ToolNotDetected, "%s skills directory not found", a.ID)
 }
 
 func decode(b []byte, want string) (*Adapter, error) {
 	var a Adapter
 	if err := json.Unmarshal(b, &a); err != nil {
-		return nil, fmt.Errorf("E_ADAPTER_INVALID: invalid adapter %s: %w", want, err)
+		return nil, codes.Errorf(codes.AdapterInvalid, "invalid adapter %s: %w", want, err)
 	}
 	if a.ID == "" {
 		a.ID = want
@@ -483,7 +483,7 @@ func unsafeDetectDir(raw string) bool {
 func validate(a *Adapter) error {
 	normalize(a)
 	if !idPattern.MatchString(a.ID) {
-		return fmt.Errorf("E_ADAPTER_INVALID: id %q must match %s", a.ID, idPattern.String())
+		return codes.Errorf(codes.AdapterInvalid, "id %q must match %s", a.ID, idPattern.String())
 	}
 	clean := make([]string, 0, len(a.Detect.Dirs))
 	for _, d := range a.Detect.Dirs {
@@ -492,39 +492,39 @@ func validate(a *Adapter) error {
 			continue
 		}
 		if strings.ContainsAny(d, "\r\n") {
-			return fmt.Errorf("E_ADAPTER_INVALID: detect.dirs entry contains a newline")
+			return codes.Errorf(codes.AdapterInvalid, "detect.dirs entry contains a newline")
 		}
 		if unsafeDetectDir(d) {
-			return fmt.Errorf("E_ADAPTER_INVALID: detect.dirs points at a disallowed location: %s", d)
+			return codes.Errorf(codes.AdapterInvalid, "detect.dirs points at a disallowed location: %s", d)
 		}
 		clean = append(clean, strings.ReplaceAll(d, "\\", "/"))
 	}
 	if len(clean) == 0 {
-		return fmt.Errorf("E_ADAPTER_INVALID: detect.dirs is required (one skills directory per line)")
+		return codes.Errorf(codes.AdapterInvalid, "detect.dirs is required (one skills directory per line)")
 	}
 	a.Detect.Dirs = clean
 	if a.Link.Preferred != "junction" {
-		return fmt.Errorf("E_UNSUPPORTED_TOOL: %s only supports junction, got %q", a.ID, a.Link.Preferred)
+		return codes.Errorf(codes.UnsupportedTool, "%s only supports junction, got %q", a.ID, a.Link.Preferred)
 	}
 	// Copy is forbidden by policy, so a fallback list may only name junction;
 	// atomic creation is mandatory to avoid half-created projections.
 	for _, fb := range a.Link.Fallback {
 		if fb != "junction" {
-			return fmt.Errorf("E_UNSUPPORTED_TOOL: %s fallback %q is not supported", a.ID, fb)
+			return codes.Errorf(codes.UnsupportedTool, "%s fallback %q is not supported", a.ID, fb)
 		}
 	}
 	if a.Link.Atomic != nil && !*a.Link.Atomic {
-		return fmt.Errorf("E_ADAPTER_INVALID: %s must declare link.atomic=true", a.ID)
+		return codes.Errorf(codes.AdapterInvalid, "%s must declare link.atomic=true", a.ID)
 	}
 	switch a.Disable.Mode {
 	case "unlink":
 	default:
-		return fmt.Errorf("E_ADAPTER_INVALID: %s disable.mode %q is not supported", a.ID, a.Disable.Mode)
+		return codes.Errorf(codes.AdapterInvalid, "%s disable.mode %q is not supported", a.ID, a.Disable.Mode)
 	}
 	switch a.Detect.Resolve {
 	case "realpath", "none":
 	default:
-		return fmt.Errorf("E_ADAPTER_INVALID: %s detect.resolve %q is not supported", a.ID, a.Detect.Resolve)
+		return codes.Errorf(codes.AdapterInvalid, "%s detect.resolve %q is not supported", a.ID, a.Detect.Resolve)
 	}
 	return nil
 }
@@ -546,12 +546,12 @@ func (a *Adapter) CheckFrontmatter(skillDir, skillName string) error {
 	}
 	doc, err := frontmatter.ParseFile(filepath.Join(skillDir, a.Skill.Manifest))
 	if err != nil {
-		return fmt.Errorf("E_FRONTMATTER: %s/%s: %v", skillName, a.Skill.Manifest, err)
+		return codes.Errorf(codes.Frontmatter, "%s/%s: %v", skillName, a.Skill.Manifest, err)
 	}
 	if a.Skill.Frontmatter.NameMustMatchDir {
 		name := strings.TrimSpace(doc.Flat["name"])
 		if name != skillName {
-			return fmt.Errorf("E_FRONTMATTER: frontmatter name %q must match directory %q", name, skillName)
+			return codes.Errorf(codes.Frontmatter, "frontmatter name %q must match directory %q", name, skillName)
 		}
 	}
 	return nil

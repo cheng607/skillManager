@@ -12,6 +12,7 @@ import (
 	"os"
 	"strings"
 
+	"skillm/internal/codes"
 	"skillm/internal/engine"
 	"skillm/internal/model"
 	"skillm/internal/util"
@@ -74,16 +75,44 @@ func (r runner) printVersion(asJSON bool) int {
 	return engine.ExitOK
 }
 
+// printCodes serves `skillm help codes`. The page is rendered from the registry
+// rather than kept as text, so it cannot describe a code the binary no longer
+// raises (or miss one it does).
+func (r runner) printCodes(asJSON bool) int {
+	if asJSON {
+		list := make([]map[string]any, 0, len(codes.All()))
+		for _, info := range codes.All() {
+			list = append(list, map[string]any{
+				"code": info.Code, "desc": info.Desc, "fix": info.Fix, "exit": info.Exit,
+			})
+		}
+		r.emit(model.Result{OK: true, Data: map[string]any{"codes": list}})
+		return engine.ExitOK
+	}
+	var b strings.Builder
+	b.WriteString("错误码与提示码（登记表：internal/codes；E_ 阻断，W_ 只提示）\n")
+	for _, info := range codes.All() {
+		fmt.Fprintf(&b, "\n  %-24s %d\n    含义：%s\n    处置：%s\n", info.Code, info.Exit, info.Desc, info.Fix)
+	}
+	fmt.Fprintln(r.opt.Out, strings.TrimRight(b.String(), "\n"))
+	return engine.ExitOK
+}
+
 func (r runner) run(argv []string) int {
 	args, flags, err := parseArgs(argv)
 	if err != nil {
-		r.emit(model.Result{OK: false, Error: &model.ErrorInfo{Code: "E_USAGE", Msg: err.Error()}})
+		r.emit(model.Result{OK: false, Error: &model.ErrorInfo{Code: codes.Usage, Msg: err.Error()}})
 		return engine.ExitUsage
 	}
 	if flags["--help"] == "true" || (len(args) > 0 && args[0] == "help") {
 		path := args
 		if len(path) > 0 && path[0] == "help" {
 			path = path[1:]
+		}
+		// `help codes` prints the registry itself, so the list a user reads can
+		// never be a stale copy of what the binary actually raises.
+		if len(path) == 1 && path[0] == "codes" {
+			return r.printCodes(flags["--json"] == "true")
 		}
 		text := helpText(path)
 		if flags["--json"] == "true" {
@@ -111,7 +140,7 @@ func (r runner) run(argv []string) int {
 		r.event(map[string]any{"event": "log", "taskId": taskID, "msg": msg})
 	})
 	if err != nil {
-		r.emit(model.Result{OK: false, TaskID: taskID, Error: &model.ErrorInfo{Code: "E_STATE", Msg: err.Error()}})
+		r.emit(model.Result{OK: false, TaskID: taskID, Error: &model.ErrorInfo{Code: codes.State, Msg: err.Error()}})
 		return engine.ExitFailure
 	}
 	e.TaskID = taskID
@@ -124,7 +153,7 @@ func (r runner) run(argv []string) int {
 		code := ei.Code
 		r.event(map[string]any{"event": "result", "taskId": taskID, "ok": false, "error": ei})
 		r.emit(model.Result{OK: false, TaskID: taskID, Error: ei})
-		return engine.ExitCode(code)
+		return engine.ExitCode(string(code))
 	}
 	if e.DryRun {
 		// One place marks a preview so every command reports it the same way.
@@ -156,12 +185,12 @@ func errorInfo(err error) *model.ErrorInfo {
 		return &model.ErrorInfo{Code: be.Code, Msg: be.Msg, Path: be.Path, Hint: be.Hint}
 	}
 	msg := err.Error()
-	code := "E_INTERNAL"
+	code := codes.Internal
 	// Packages in this repo raise plain errors as "E_CODE: text". Split the code
 	// off so the message shown to the user is the text alone, not a doubled code.
 	if strings.HasPrefix(msg, "E_") {
 		if i := strings.IndexByte(msg, ':'); i > 0 {
-			code = msg[:i]
+			code = codes.Code(msg[:i])
 			msg = strings.TrimSpace(msg[i+1:])
 		}
 	}
@@ -221,7 +250,7 @@ func parseArgs(argv []string) ([]string, map[string]string, error) {
 
 func dispatch(e *engine.Engine, args []string, f map[string]string) (map[string]any, string, []model.Warning, error) {
 	if len(args) == 0 {
-		return nil, "", nil, &engine.BizError{Code: "E_USAGE", Msg: "缺少命令（skillm --help 查看全部命令）"}
+		return nil, "", nil, &engine.BizError{Code: codes.Usage, Msg: "缺少命令（skillm --help 查看全部命令）"}
 	}
 	group, cmd := args[0], ""
 	if len(args) > 1 {
@@ -236,7 +265,7 @@ func dispatch(e *engine.Engine, args []string, f map[string]string) (map[string]
 	// the command name, instead of bubbling up as a stale plan.
 	if cmd == "apply" && strings.TrimSpace(f["--plan"]) == "" {
 		be := &engine.BizError{
-			Code: "E_USAGE",
+			Code: codes.Usage,
 			Msg:  fmt.Sprintf("%s apply 需要 --plan <id>", group),
 		}
 		hints := map[string]string{
@@ -260,7 +289,7 @@ func dispatch(e *engine.Engine, args []string, f map[string]string) (map[string]
 			if path == "" {
 				if f["--here"] != "true" {
 					be := &engine.BizError{
-						Code: "E_USAGE",
+						Code: codes.Usage,
 						Msg:  "repo init 需要显式 --path <目录>；要在当前目录初始化请加 --here",
 					}
 					be.Hint = "skillm repo init --path D:/skills  或  skillm repo init --here"
@@ -268,7 +297,7 @@ func dispatch(e *engine.Engine, args []string, f map[string]string) (map[string]
 				}
 				wd, err := os.Getwd()
 				if err != nil {
-					return nil, "", nil, &engine.BizError{Code: "E_USAGE", Msg: "cannot resolve current directory: " + err.Error()}
+					return nil, "", nil, &engine.BizError{Code: codes.Usage, Msg: "cannot resolve current directory: " + err.Error()}
 				}
 				path = wd
 			}
@@ -299,7 +328,7 @@ func dispatch(e *engine.Engine, args []string, f map[string]string) (map[string]
 			return res, "", nil, err
 		case "add":
 			if len(rest) == 0 {
-				return nil, "", nil, &engine.BizError{Code: "E_USAGE", Msg: "skill add <folder|git-url> [--as NAME] [--move] [--git] [--ref REF]  (folder: default copy, --move takes ownership)"}
+				return nil, "", nil, &engine.BizError{Code: codes.Usage, Msg: "skill add <folder|git-url> [--as NAME] [--move] [--git] [--ref REF]  (folder: default copy, --move takes ownership)"}
 			}
 			if f["--git"] == "true" {
 				p, err := e.SkillGitPlan(rest[0], f["--as"], f["--ref"])
@@ -320,19 +349,19 @@ func dispatch(e *engine.Engine, args []string, f map[string]string) (map[string]
 			return res, "", nil, err
 		case "show":
 			if len(rest) == 0 {
-				return nil, "", nil, &engine.BizError{Code: "E_USAGE", Msg: "skill show <id>"}
+				return nil, "", nil, &engine.BizError{Code: codes.Usage, Msg: "skill show <id>"}
 			}
 			res, err := e.SkillShow(rest[0])
 			return res, "", nil, err
 		case "upstream":
 			if len(rest) == 0 {
-				return nil, "", nil, &engine.BizError{Code: "E_USAGE", Msg: "skill upstream <id>"}
+				return nil, "", nil, &engine.BizError{Code: codes.Usage, Msg: "skill upstream <id>"}
 			}
 			res, err := e.SkillUpstream(rest[0])
 			return res, "", nil, err
 		case "set-group":
 			if len(rest) < 2 {
-				return nil, "", nil, &engine.BizError{Code: "E_USAGE", Msg: "skill set-group <id> <group|null>"}
+				return nil, "", nil, &engine.BizError{Code: codes.Usage, Msg: "skill set-group <id> <group|null>"}
 			}
 			var g *string
 			if rest[1] != "null" && rest[1] != "" {
@@ -342,19 +371,19 @@ func dispatch(e *engine.Engine, args []string, f map[string]string) (map[string]
 			return res, "", nil, err
 		case "enable", "disable":
 			if len(rest) == 0 {
-				return nil, "", nil, &engine.BizError{Code: "E_USAGE", Msg: "skill enable|disable <id>"}
+				return nil, "", nil, &engine.BizError{Code: codes.Usage, Msg: "skill enable|disable <id>"}
 			}
 			res, err := e.SkillEnable(rest[0], cmd == "enable")
 			return res, "", nil, err
 		case "new":
 			if len(rest) == 0 {
-				return nil, "", nil, &engine.BizError{Code: "E_USAGE", Msg: "skill new <name> [--desc TEXT]"}
+				return nil, "", nil, &engine.BizError{Code: codes.Usage, Msg: "skill new <name> [--desc TEXT]"}
 			}
 			res, err := e.SkillNew(rest[0], f["--desc"])
 			return res, "", nil, err
 		case "remove":
 			if len(rest) == 0 {
-				return nil, "", nil, &engine.BizError{Code: "E_USAGE", Msg: "skill remove <id>"}
+				return nil, "", nil, &engine.BizError{Code: codes.Usage, Msg: "skill remove <id>"}
 			}
 			pl, err := e.SkillRemovePlan(rest[0])
 			if err != nil {
@@ -370,25 +399,25 @@ func dispatch(e *engine.Engine, args []string, f map[string]string) (map[string]
 			return res, "", nil, err
 		case "create":
 			if len(rest) == 0 {
-				return nil, "", nil, &engine.BizError{Code: "E_USAGE", Msg: "group create <name> [--color C]"}
+				return nil, "", nil, &engine.BizError{Code: codes.Usage, Msg: "group create <name> [--color C]"}
 			}
 			res, err := e.GroupCreate(rest[0], f["--color"])
 			return res, "", nil, err
 		case "rename":
 			if len(rest) < 2 {
-				return nil, "", nil, &engine.BizError{Code: "E_USAGE", Msg: "group rename <old> <new> [--color C]"}
+				return nil, "", nil, &engine.BizError{Code: codes.Usage, Msg: "group rename <old> <new> [--color C]"}
 			}
 			res, err := e.GroupRename(rest[0], rest[1], f["--color"])
 			return res, "", nil, err
 		case "delete":
 			if len(rest) == 0 {
-				return nil, "", nil, &engine.BizError{Code: "E_USAGE", Msg: "group delete <name>"}
+				return nil, "", nil, &engine.BizError{Code: codes.Usage, Msg: "group delete <name>"}
 			}
 			res, err := e.GroupDelete(rest[0])
 			return res, "", nil, err
 		case "reorder":
 			if len(rest) == 0 {
-				return nil, "", nil, &engine.BizError{Code: "E_USAGE", Msg: "group reorder <a,b,c>"}
+				return nil, "", nil, &engine.BizError{Code: codes.Usage, Msg: "group reorder <a,b,c>"}
 			}
 			res, err := e.GroupReorder(strings.Split(rest[0], ","))
 			return res, "", nil, err
@@ -466,7 +495,7 @@ func dispatch(e *engine.Engine, args []string, f map[string]string) (map[string]
 			return res, "", nil, err
 		case "plan":
 			if len(rest) == 0 {
-				return nil, "", nil, &engine.BizError{Code: "E_USAGE", Msg: "recover plan <txnId>"}
+				return nil, "", nil, &engine.BizError{Code: codes.Usage, Msg: "recover plan <txnId>"}
 			}
 			p, err := e.RecoveryPlan(rest[0])
 			if err != nil {
@@ -479,7 +508,7 @@ func dispatch(e *engine.Engine, args []string, f map[string]string) (map[string]
 			return res, "", nil, err
 		case "keep":
 			if len(rest) == 0 {
-				return nil, "", nil, &engine.BizError{Code: "E_USAGE", Msg: "recover keep <txnId>"}
+				return nil, "", nil, &engine.BizError{Code: codes.Usage, Msg: "recover keep <txnId>"}
 			}
 			res, err := e.RecoveryKeep(rest[0])
 			return res, "", nil, err
@@ -503,19 +532,19 @@ func dispatch(e *engine.Engine, args []string, f map[string]string) (map[string]
 			return res, "", nil, err
 		case "show":
 			if len(rest) == 0 {
-				return nil, "", nil, &engine.BizError{Code: "E_USAGE", Msg: "checkpoint show <id>"}
+				return nil, "", nil, &engine.BizError{Code: codes.Usage, Msg: "checkpoint show <id>"}
 			}
 			res, err := e.CheckpointShow(rest[0])
 			return res, "", nil, err
 		case "diff":
 			if len(rest) == 0 {
-				return nil, "", nil, &engine.BizError{Code: "E_USAGE", Msg: "checkpoint diff <id>"}
+				return nil, "", nil, &engine.BizError{Code: codes.Usage, Msg: "checkpoint diff <id>"}
 			}
 			res, err := e.CheckpointDiff(rest[0])
 			return res, "", nil, err
 		case "restore":
 			if len(rest) == 0 {
-				return nil, "", nil, &engine.BizError{Code: "E_USAGE", Msg: "checkpoint restore <id>"}
+				return nil, "", nil, &engine.BizError{Code: codes.Usage, Msg: "checkpoint restore <id>"}
 			}
 			p, err := e.CheckpointRestorePlan(rest[0])
 			if err != nil {
@@ -528,7 +557,7 @@ func dispatch(e *engine.Engine, args []string, f map[string]string) (map[string]
 			return res, "", nil, err
 		}
 	}
-	return nil, "", nil, &engine.BizError{Code: "E_USAGE", Msg: "unknown command: " + strings.TrimSpace(group+" "+cmd)}
+	return nil, "", nil, &engine.BizError{Code: codes.Usage, Msg: "unknown command: " + strings.TrimSpace(group+" "+cmd)}
 }
 
 // dispatchAdapter handles `tool adapter ...` — the data-driven path for
@@ -556,7 +585,7 @@ func dispatchAdapter(e *engine.Engine, args []string, f map[string]string) (map[
 		return res, "", nil, err
 	case "show", "test":
 		if len(rest) == 0 {
-			return nil, "", nil, &engine.BizError{Code: "E_USAGE", Msg: "tool adapter " + sub + " <id>"}
+			return nil, "", nil, &engine.BizError{Code: codes.Usage, Msg: "tool adapter " + sub + " <id>"}
 		}
 		var res map[string]any
 		var err error
@@ -568,34 +597,34 @@ func dispatchAdapter(e *engine.Engine, args []string, f map[string]string) (map[
 		return res, "", nil, err
 	case "remove":
 		if len(rest) == 0 {
-			return nil, "", nil, &engine.BizError{Code: "E_USAGE", Msg: "tool adapter remove <id> [--force]"}
+			return nil, "", nil, &engine.BizError{Code: codes.Usage, Msg: "tool adapter remove <id> [--force]"}
 		}
 		res, err := e.AdapterRemove(rest[0], f["--force"] == "true")
 		return res, "", nil, err
 	case "restore":
 		if len(rest) == 0 {
-			return nil, "", nil, &engine.BizError{Code: "E_USAGE", Msg: "tool adapter restore <id>"}
+			return nil, "", nil, &engine.BizError{Code: codes.Usage, Msg: "tool adapter restore <id>"}
 		}
 		res, err := e.AdapterRestore(rest[0])
 		return res, "", nil, err
 	}
-	return nil, "", nil, &engine.BizError{Code: "E_USAGE", Msg: "usage: skillm tool adapter <list|show|save|test|remove|restore> [args]"}
+	return nil, "", nil, &engine.BizError{Code: codes.Usage, Msg: "usage: skillm tool adapter <list|show|save|test|remove|restore> [args]"}
 }
 
 func adapterPayload(f map[string]string) ([]byte, error) {
 	if p := f["--file"]; p != "" {
 		b, err := os.ReadFile(p)
 		if err != nil {
-			return nil, &engine.BizError{Code: "E_USAGE", Msg: fmt.Sprintf("cannot read %s: %v", p, err)}
+			return nil, &engine.BizError{Code: codes.Usage, Msg: fmt.Sprintf("cannot read %s: %v", p, err)}
 		}
 		return b, nil
 	}
 	if s := f["--b64"]; s != "" {
 		b, err := base64.StdEncoding.DecodeString(s)
 		if err != nil {
-			return nil, &engine.BizError{Code: "E_USAGE", Msg: "invalid base64 adapter payload"}
+			return nil, &engine.BizError{Code: codes.Usage, Msg: "invalid base64 adapter payload"}
 		}
 		return b, nil
 	}
-	return nil, &engine.BizError{Code: "E_USAGE", Msg: "tool adapter save --file <adapter.json> | --b64 <base64>"}
+	return nil, &engine.BizError{Code: codes.Usage, Msg: "tool adapter save --file <adapter.json> | --b64 <base64>"}
 }

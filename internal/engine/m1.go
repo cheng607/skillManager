@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"skillm/internal/adapter"
+	"skillm/internal/codes"
 	"skillm/internal/frontmatter"
 	"skillm/internal/hash"
 	"skillm/internal/model"
@@ -88,12 +89,12 @@ func (e *Engine) mutateGroups(fn func(*model.Meta) error) (map[string]any, error
 func (e *Engine) GroupCreate(name, color string) (map[string]any, error) {
 	name = strings.TrimSpace(name)
 	if name == "" || name == "未分组" {
-		return nil, errf("E_USAGE", "group name is empty or reserved")
+		return nil, errf(codes.Usage, "group name is empty or reserved")
 	}
 	return e.mutateGroups(func(meta *model.Meta) error {
 		for _, g := range meta.Groups {
 			if g.Name == name {
-				return errf("E_USAGE", "group %q already exists", name)
+				return errf(codes.Usage, "group %q already exists", name)
 			}
 		}
 		order := len(meta.Groups)
@@ -114,7 +115,7 @@ func (e *Engine) GroupCreate(name, color string) (map[string]any, error) {
 func (e *Engine) GroupRename(oldName, newName, color string) (map[string]any, error) {
 	newName = strings.TrimSpace(newName)
 	if newName == "" || newName == "未分组" {
-		return nil, errf("E_USAGE", "group name is empty or reserved")
+		return nil, errf(codes.Usage, "group name is empty or reserved")
 	}
 	return e.mutateGroups(func(meta *model.Meta) error {
 		var target *model.Group
@@ -122,11 +123,11 @@ func (e *Engine) GroupRename(oldName, newName, color string) (map[string]any, er
 			if meta.Groups[i].Name == oldName {
 				target = &meta.Groups[i]
 			} else if meta.Groups[i].Name == newName {
-				return errf("E_USAGE", "group %q already exists", newName)
+				return errf(codes.Usage, "group %q already exists", newName)
 			}
 		}
 		if target == nil {
-			return errf("E_NOT_FOUND", "group %q not found", oldName)
+			return errf(codes.NotFound, "group %q not found", oldName)
 		}
 		target.Name = newName
 		if color != "" {
@@ -156,7 +157,7 @@ func (e *Engine) GroupDelete(name string) (map[string]any, error) {
 			kept = append(kept, g)
 		}
 		if !found {
-			return errf("E_NOT_FOUND", "group %q not found", name)
+			return errf(codes.NotFound, "group %q not found", name)
 		}
 		meta.Groups = kept
 		for id, m := range meta.Skills {
@@ -197,7 +198,7 @@ func (e *Engine) SkillSetGroup(id string, group *string) (map[string]any, error)
 	if _, err := e.mutateMeta("skill.set-group", "设置 "+id+" 的分组", func(meta *model.Meta) error {
 		m, ok := meta.Skills[id]
 		if !ok {
-			return errf("E_NOT_FOUND", "skill %q not found", id)
+			return errf(codes.NotFound, "skill %q not found", id)
 		}
 		if group != nil {
 			valid := false
@@ -207,7 +208,7 @@ func (e *Engine) SkillSetGroup(id string, group *string) (map[string]any, error)
 				}
 			}
 			if !valid {
-				return errf("E_NOT_FOUND", "group %q not found", *group)
+				return errf(codes.NotFound, "group %q not found", *group)
 			}
 		}
 		m.Group = group
@@ -243,7 +244,7 @@ func (e *Engine) SkillEnable(id string, enabled bool) (map[string]any, error) {
 		}
 		m, ok := meta.Skills[id]
 		if !ok {
-			return nil, errf("E_NOT_FOUND", "skill %q not found", id)
+			return nil, errf(codes.NotFound, "skill %q not found", id)
 		}
 		l, err := e.Store.LoadLedger()
 		if err != nil {
@@ -307,7 +308,7 @@ func (e *Engine) SkillEnable(id string, enabled bool) (map[string]any, error) {
 			return err
 		}
 		for _, en := range bindingsOf(l, id) {
-			return errf("E_VERIFY_FAILED", "projection %s survived disable", en.ID)
+			return errf(codes.VerifyFailed, "projection %s survived disable", en.ID)
 		}
 		return nil
 	})
@@ -336,11 +337,11 @@ func (e *Engine) skillRestoreProjections(id string) (map[string]any, error) {
 		}
 		m, ok := meta.Skills[id]
 		if !ok {
-			return nil, errf("E_NOT_FOUND", "skill %q not found", id)
+			return nil, errf(codes.NotFound, "skill %q not found", id)
 		}
 		dir := filepath.Join(p, id)
 		if fi, serr := os.Stat(dir); serr != nil || !fi.IsDir() {
-			return nil, errf("E_NOT_FOUND", "skill %q has no directory in the repo", id)
+			return nil, errf(codes.NotFound, "skill %q has no directory in the repo", id)
 		}
 		l, err := e.Store.LoadLedger()
 		if err != nil {
@@ -439,15 +440,15 @@ func (e *Engine) skillRestoreProjections(id string) (map[string]any, error) {
 		}
 		for _, en := range bindingsOf(l, id) {
 			if !wop.IsJunction(en.Path) {
-				return errf("E_VERIFY_FAILED", "projection %s was not restored", en.ID)
+				return errf(codes.VerifyFailed, "projection %s was not restored", en.ID)
 			}
 			t, terr := wop.ReadTarget(en.Path)
 			if terr != nil || !util.SamePath(t, en.Target) {
-				return errf("E_VERIFY_FAILED", "projection %s points at %q, want %q", en.ID, t, en.Target)
+				return errf(codes.VerifyFailed, "projection %s points at %q, want %q", en.ID, t, en.Target)
 			}
 			ch, herr := hash.ContentHash(en.Path, en.Ignore)
 			if herr != nil || ch != en.ContentHash {
-				return errf("E_VERIFY_FAILED", "projection %s is not readable through the junction", en.ID)
+				return errf(codes.VerifyFailed, "projection %s is not readable through the junction", en.ID)
 			}
 		}
 		return nil
@@ -473,7 +474,7 @@ func (e *Engine) SkillShow(id string) (map[string]any, error) {
 	}
 	dir := filepath.Join(p, id)
 	if fi, err := os.Stat(dir); err != nil || !fi.IsDir() {
-		return nil, errf("E_NOT_FOUND", "skill %q not found", id)
+		return nil, errf(codes.NotFound, "skill %q not found", id)
 	}
 	meta, err := e.Store.LoadMeta(p)
 	if err != nil {
@@ -515,15 +516,15 @@ func (e *Engine) SkillShow(id string) (map[string]any, error) {
 func validSkillName(name string) error {
 	switch {
 	case name == "" || name == ".skillm":
-		return errf("E_USAGE", "invalid skill name %q", name)
+		return errf(codes.Usage, "invalid skill name %q", name)
 	case strings.ContainsAny(name, `/\:*?"<>|`):
-		return errf("E_USAGE", "invalid skill name %q: must not contain path or shell separators", name)
+		return errf(codes.Usage, "invalid skill name %q: must not contain path or shell separators", name)
 	case strings.HasPrefix(name, ".") || strings.HasSuffix(name, "."):
-		return errf("E_USAGE", "invalid skill name %q: must not start or end with a dot", name)
+		return errf(codes.Usage, "invalid skill name %q: must not start or end with a dot", name)
 	}
 	for _, r := range name {
 		if r < 0x20 || r == 0x7f {
-			return errf("E_USAGE", "invalid skill name %q: control characters are not allowed", name)
+			return errf(codes.Usage, "invalid skill name %q: control characters are not allowed", name)
 		}
 	}
 	return nil
@@ -551,7 +552,7 @@ func (e *Engine) SkillNew(name, desc string) (map[string]any, error) {
 		}
 		dir = filepath.Join(p, name)
 		if _, err := os.Lstat(dir); err == nil {
-			return nil, errf("E_PRECHECK_FAILED", "skill %q already exists", name)
+			return nil, errf(codes.PrecheckFailed, "skill %q already exists", name)
 		}
 		meta, err := e.Store.LoadMeta(p)
 		if err != nil {
@@ -584,13 +585,13 @@ func (e *Engine) SkillNew(name, desc string) (map[string]any, error) {
 		// instead of leaving a skill every tool will reject.
 		doc, err := frontmatter.ParseFile(filepath.Join(dir, "SKILL.md"))
 		if err != nil {
-			return errf("E_FRONTMATTER", "SKILL.md 无法回读: %v", err)
+			return errf(codes.Frontmatter, "SKILL.md 无法回读: %v", err)
 		}
 		if got := doc.Flat["name"]; got != name {
-			return errf("E_FRONTMATTER", "SKILL.md 的 name 回读为 %q，应为 %q", got, name)
+			return errf(codes.Frontmatter, "SKILL.md 的 name 回读为 %q，应为 %q", got, name)
 		}
 		if got := doc.Flat["description"]; got != desc {
-			return errf("E_FRONTMATTER", "SKILL.md 的 description 未能原样回读")
+			return errf(codes.Frontmatter, "SKILL.md 的 description 未能原样回读")
 		}
 		return nil
 	})
@@ -609,14 +610,14 @@ func (e *Engine) SkillRemovePlan(id string) (*model.Plan, error) {
 	}
 	src := filepath.Join(p, id)
 	if fi, err := os.Stat(src); err != nil || !fi.IsDir() {
-		return nil, errf("E_NOT_FOUND", "skill %q not found", id)
+		return nil, errf(codes.NotFound, "skill %q not found", id)
 	}
 	l, err := e.Store.LoadLedger()
 	if err != nil {
 		return nil, err
 	}
 	if bs := bindingsOf(l, id); len(bs) > 0 {
-		be := errf("E_PRECHECK_FAILED", "%s still has %d projection(s); unbind first", id, len(bs))
+		be := errf(codes.PrecheckFailed, "%s still has %d projection(s); unbind first", id, len(bs))
 		be.Hint = "run unbind plan/apply for each projection first"
 		return nil, be
 	}
@@ -730,7 +731,7 @@ func (e *Engine) SkillApply(planID string) (map[string]any, error) {
 	case "skill.remove":
 		return e.SkillRemoveApply(planID)
 	default:
-		return nil, errf("E_PLAN_STALE", "plan %s is not a skill plan", planID)
+		return nil, errf(codes.PlanStale, "plan %s is not a skill plan", planID)
 	}
 }
 

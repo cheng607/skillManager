@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"skillm/internal/codes"
 	"skillm/internal/model"
 	"skillm/internal/util"
 	"skillm/internal/wop"
@@ -377,7 +378,7 @@ func (e *Engine) recoveryPending() error {
 	}
 	n, _ := st["count"].(int)
 	if n > 0 {
-		be := errf("E_RECOVERY_PENDING", "有 %d 个未完成的写事务，请先处理", n)
+		be := errf(codes.RecoveryPending, "有 %d 个未完成的写事务，请先处理", n)
 		be.Hint = "skillm recover status 查看；recover plan/apply 回滚，或 recover keep 保留现状"
 		return be
 	}
@@ -425,7 +426,7 @@ func (e *Engine) failTxn(t *txn, done []model.WriteOp, stage string, cause error
 	e.writeTxnEvent(map[string]any{
 		"event": "txn.blocked", "txn": t.id, "reason": reason, "at": util.Now(),
 	})
-	be := errf("E_RECOVERY_PENDING", "%s；部分补偿失败，需 recover plan/apply", reason)
+	be := errf(codes.RecoveryPending, "%s；部分补偿失败，需 recover plan/apply", reason)
 	be.Hint = "skillm recover status 查看，再执行 recover plan/apply"
 	return be
 }
@@ -446,11 +447,11 @@ func (e *Engine) RecoveryPlan(txnID string) (*model.Plan, error) {
 		}
 	}
 	if target == nil {
-		return nil, errf("E_PLAN_STALE", "事务 %s 没有待恢复状态", txnID)
+		return nil, errf(codes.PlanStale, "事务 %s 没有待恢复状态", txnID)
 	}
 	plan, err := e.Store.LoadPlan(target.Plan)
 	if err != nil {
-		be := errf("E_PLAN_STALE", "事务 %s 的预演已丢失，无法自动回滚", txnID)
+		be := errf(codes.PlanStale, "事务 %s 的预演已丢失，无法自动回滚", txnID)
 		be.Hint = "按 recover status 显示的路径手动处理，然后 recover keep"
 		return nil, be
 	}
@@ -482,7 +483,7 @@ func (e *Engine) RecoveryPlan(txnID string) (*model.Plan, error) {
 		forward = append(forward, plan.Ops[idx])
 	}
 	if len(forward) == 0 {
-		return nil, errf("E_PLAN_STALE", "事务 %s 没有需要补偿的操作；用 recover keep 保留现状", txnID)
+		return nil, errf(codes.PlanStale, "事务 %s 没有需要补偿的操作；用 recover keep 保留现状", txnID)
 	}
 	synthetic := &model.Checkpoint{
 		ID: txnID, Forward: forward, Payload: plan.Payload,
@@ -576,7 +577,7 @@ func (e *Engine) RecoveryKeep(txnID string) (map[string]any, error) {
 	if !found {
 		n, _ := st["count"].(int)
 		if n > 0 || e.Store.LockHeld() {
-			return nil, errf("E_PLAN_STALE", "事务 %s 没有待处理状态", txnID)
+			return nil, errf(codes.PlanStale, "事务 %s 没有待处理状态", txnID)
 		}
 		// A killed process can leave lock metadata with no pending transaction.
 		// There is nothing to keep, but the stale metadata still has to go.

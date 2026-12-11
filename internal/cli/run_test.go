@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"skillm/internal/codes"
 	"skillm/internal/engine"
 	"skillm/internal/model"
 	"skillm/internal/version"
@@ -110,9 +111,10 @@ func TestParseArgs(t *testing.T) {
 func TestErrorInfo(t *testing.T) {
 	be := &engine.BizError{Code: "E_PRECHECK_FAILED", Msg: "目标被占用", Path: "D:/x", Hint: "先移走它"}
 	cases := []struct {
-		name                  string
-		err                   error
-		code, msg, path, hint string
+		name            string
+		err             error
+		code            codes.Code
+		msg, path, hint string
 	}{
 		{name: "BizError 原样带出", err: be,
 			code: "E_PRECHECK_FAILED", msg: "目标被占用", path: "D:/x", hint: "先移走它"},
@@ -352,4 +354,51 @@ func TestRunHelpIsTextByDefault(t *testing.T) {
 	if exits, _ := data["exitCodes"].([]any); len(exits) != len(engine.ExitCodeTable()) {
 		t.Fatalf("data.exitCodes 有 %d 条，期望 %d 条", len(exits), len(engine.ExitCodeTable()))
 	}
+}
+
+// `help codes` 必须是登记表本身的投影，而不是另抄一份文案：条数、码与退出码
+// 都要和 internal/codes 对得上，否则页面会在无人察觉时变成过期快照。
+func TestRunHelpCodesRendersRegistry(t *testing.T) {
+	t.Run("默认给人读", func(t *testing.T) {
+		code, out, _ := runCLI(t, "help", "codes")
+		if code != engine.ExitOK {
+			t.Fatalf("退出码 %d，期望 0", code)
+		}
+		for _, want := range []string{"E_USAGE", "E_PLAN_STALE", "W_META_GHOST", "含义：", "处置："} {
+			if !strings.Contains(out, want) {
+				t.Fatalf("help codes 缺少 %q", want)
+			}
+		}
+	})
+
+	t.Run("--json 与登记表一致", func(t *testing.T) {
+		code, out, _ := runCLI(t, "help", "codes", "--json")
+		if code != engine.ExitOK {
+			t.Fatalf("退出码 %d，期望 0", code)
+		}
+		data, _ := decodeResult(t, out)["data"].(map[string]any)
+		list, _ := data["codes"].([]any)
+		if len(list) != len(codes.All()) {
+			t.Fatalf("返回 %d 个码，登记表有 %d 个", len(list), len(codes.All()))
+		}
+		seen := map[string]bool{}
+		for _, item := range list {
+			m, _ := item.(map[string]any)
+			c, _ := m["code"].(string)
+			seen[c] = true
+			info, ok := codes.Lookup(codes.Code(c))
+			if !ok {
+				t.Fatalf("返回了未登记的码 %q", c)
+			}
+			if exit, _ := m["exit"].(float64); int(exit) != info.Exit {
+				t.Fatalf("%s 的退出码 %v，登记表是 %d", c, m["exit"], info.Exit)
+			}
+			if desc, _ := m["desc"].(string); desc != info.Desc {
+				t.Fatalf("%s 的含义与登记表不一致", c)
+			}
+		}
+		if len(seen) != len(codes.All()) {
+			t.Fatalf("去重后只有 %d 个码，登记表有 %d 个", len(seen), len(codes.All()))
+		}
+	})
 }

@@ -10,7 +10,7 @@
 go run ./cmd/skillm repo info
 ```
 
-所有命令都支持 `--json`。默认输出 JSON，仅 `help` 与 `version` 例外——这两个默认给人读，加 `--json` 时仍返回结构化结果。写盘命令是 `plan → apply` 两段：`plan` 只读、不落盘，`apply` 必须带 `--plan <id>`。脚本里想一步到位就加 `--yes`（生成计划后立即执行），只想看会发生什么就加 `--dry-run`（跑同样的预检、列出 WriteOp，不写盘也不落计划）。
+所有命令都支持 `--json`。默认输出 JSON，仅 `help` 与 `version` 例外——这两个默认给人读，加 `--json` 时仍返回结构化结果。`help codes` 属于 help，同样默认给人读，`--json` 返回 `{code, desc, fix, exit}` 列表。写盘命令是 `plan → apply` 两段：`plan` 只读、不落盘，`apply` 必须带 `--plan <id>`。脚本里想一步到位就加 `--yes`（生成计划后立即执行），只想看会发生什么就加 `--dry-run`（跑同样的预检、列出 WriteOp，不写盘也不落计划）。
 
 ## 命令
 
@@ -66,7 +66,7 @@ skillm recover apply --plan <id>
 skillm recover keep <txnId>
 
 # 帮助
-skillm --help | skillm <命令> --help | skillm help exits
+skillm --help | skillm <命令> --help | skillm help exits | skillm help codes
 ```
 
 `skill list` 的过滤在合并磁盘与 meta 之后进行，`count` 是过滤后条数、`total` 是仓库总数：
@@ -75,7 +75,7 @@ skillm --help | skillm <命令> --help | skillm help exits
 skillm skill list --group 文档 --state on --q pdf
 ```
 
-退出码（`0/1/2/3` 的映射定义在 `internal/engine/exitcode.go`，`skillm help exits` 也会打印）：
+退出码（`0/1/2/3` 的映射定义在 `internal/codes` 的登记表里，`skillm help exits` 也会打印）：
 
 | 码 | 含义 | 典型错误码 |
 |---|---|---|
@@ -83,6 +83,8 @@ skillm skill list --group 文档 --state on --q pdf
 | 1 | 业务失败，状态未变，改输入可重试 | `E_NOT_FOUND`、`E_FRONTMATTER`、`E_UNSUPPORTED_OP`、`E_UNSUPPORTED_TOOL`、`E_GIT_SOURCE`、`E_GIT_REF_NOT_FOUND` |
 | 2 | 用法错误：未知命令/flag、缺参数、非法取值 | `E_USAGE` |
 | 3 | 需要人工干预：磁盘/账本/计划不一致，原样重试无用 | `E_PLAN_STALE`、`E_RECOVERY_PENDING`、`E_PRECHECK_FAILED`、`E_VERIFY_FAILED`、`*_DRIFT`、`*_OCCUPIED`、`E_LOCKED` |
+
+上面只列典型值。完整清单（每个码的含义、处置与退出码）用 `skillm help codes` 查，它与 [技术方案.md §8](技术方案.md#8-错误码) 同源于 `internal/codes`。
 
 ## verify：读的是账本，不是体检
 
@@ -119,7 +121,7 @@ skillm skill list --group 文档 --state on --q pdf
 
 `plan` → 全局锁 → precheck 复核 → 备份 → 逐 op 执行（每步写审计日志与 progress 事件）→ 回读哈希/链接目标 → 写账本与检查点。任一步失败逆序补偿并写失败标记。
 
-进程被杀会留下 `txn.start` 而无终止事件：`doctor` 报 `E_RECOVERY_PENDING`，此后所有 `apply` 被阻断（退出码 3），必须显式选择：
+进程被杀会留下 `txn.start` 而无终止事件：`doctor` 在 warnings 里报 `W_RECOVERY_PENDING`，此后所有 `apply` 以 `E_RECOVERY_PENDING` 失败（退出码 3），必须显式选择：
 
 - `recover plan <txnId>` → `recover apply --plan <id>`：回滚已完成的步骤；
 - `recover keep <txnId>`：保留现状并清掉失效锁。

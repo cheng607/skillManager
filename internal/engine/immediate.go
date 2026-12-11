@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"skillm/internal/codes"
 	"skillm/internal/model"
 	"skillm/internal/util"
 	"skillm/internal/wop"
@@ -107,7 +108,7 @@ func (e *Engine) applyImmediate(kind, summary string, build func(backupDir strin
 // planKindMismatch explains that the id belongs to another command. It names
 // both kinds so the user can tell which command the id is for.
 func planKindMismatch(id, got, want string) error {
-	return errf("E_PLAN_STALE", "plan %s is a %s plan, not %s %s plan", id, got, article(want), want)
+	return errf(codes.PlanStale, "plan %s is a %s plan, not %s %s plan", id, got, article(want), want)
 }
 
 func article(kind string) string {
@@ -191,7 +192,7 @@ func (e *Engine) applyPlan(kind, planID string, deleteOld bool) (map[string]any,
 		res, err := e.RecoveryApply(planID)
 		return res, nil, err
 	}
-	return nil, nil, errf("E_USAGE", "plan kind %q cannot be applied automatically", kind)
+	return nil, nil, errf(codes.Usage, "plan kind %q cannot be applied automatically", kind)
 }
 
 // PlanOutcome renders the result of a plan-producing command. With --dry-run it

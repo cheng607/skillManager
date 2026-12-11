@@ -12,6 +12,7 @@ import (
 	"unsafe"
 
 	"skillm/internal/adapter"
+	"skillm/internal/codes"
 	"skillm/internal/hash"
 	"skillm/internal/model"
 	"skillm/internal/util"
@@ -71,34 +72,34 @@ func (e *Engine) RepoMovePlan(toRaw string) (*model.Plan, []model.Warning, error
 	}
 	to, err := util.Abs(toRaw)
 	if err != nil {
-		return nil, nil, errf("E_USAGE", "invalid destination %q: %v", toRaw, err)
+		return nil, nil, errf(codes.Usage, "invalid destination %q: %v", toRaw, err)
 	}
 	var warns []model.Warning
 	if strings.HasPrefix(to, `\\`) {
-		return nil, nil, errf("E_UNSUPPORTED_LOCATION", "UNC/network paths cannot hold junctions: %s", to)
+		return nil, nil, errf(codes.UnsupportedLocation, "UNC/network paths cannot hold junctions: %s", to)
 	}
 	if util.SamePath(from, to) {
-		return nil, nil, errf("E_USAGE", "destination equals current repository")
+		return nil, nil, errf(codes.Usage, "destination equals current repository")
 	}
 	if rel, _ := filepath.Rel(from, to); !strings.HasPrefix(rel, "..") && rel != "." {
-		return nil, nil, errf("E_USAGE", "destination %s is inside the repository", to)
+		return nil, nil, errf(codes.Usage, "destination %s is inside the repository", to)
 	}
 	if rel, _ := filepath.Rel(to, from); !strings.HasPrefix(rel, "..") && rel != "." {
-		return nil, nil, errf("E_USAGE", "repository %s is inside the destination", from)
+		return nil, nil, errf(codes.Usage, "repository %s is inside the destination", from)
 	}
 	if _, err := os.Lstat(to); err == nil {
-		return nil, nil, errf("E_PRECHECK_FAILED", "destination already exists: %s", to)
+		return nil, nil, errf(codes.PrecheckFailed, "destination already exists: %s", to)
 	}
 	if strings.Contains(strings.ToLower(to), "onedrive") {
-		warns = append(warns, model.Warning{Code: "E_SYNC_FOLDER", Msg: "destination looks like a sync folder; junctions may be unreliable"})
+		warns = append(warns, model.Warning{Code: codes.WSyncFolder, Msg: "destination looks like a sync folder; junctions may be unreliable"})
 	}
 
 	size := dirBytes(from)
 	free, ferr := diskFreeBytes(to)
 	if ferr != nil {
-		warns = append(warns, model.Warning{Code: "E_DISK_UNKNOWN", Msg: "cannot read free space on destination volume: " + ferr.Error()})
+		warns = append(warns, model.Warning{Code: codes.WDiskUnknown, Msg: "cannot read free space on destination volume: " + ferr.Error()})
 	} else if free < uint64(size)*11/10 {
-		return nil, nil, errf("E_INSUFFICIENT_SPACE", "need ~%d bytes, free %d bytes on destination", size, free)
+		return nil, nil, errf(codes.Insufficient, "need ~%d bytes, free %d bytes on destination", size, free)
 	}
 
 	srcHash, err := hash.ContentHash(from, nil)
@@ -114,7 +115,7 @@ func (e *Engine) RepoMovePlan(toRaw string) (*model.Plan, []model.Warning, error
 		return nil, nil, err
 	}
 	if l.RepoID != "" && l.RepoID != r.ID {
-		return nil, nil, errf("E_REPO_MISMATCH", "ledger belongs to another repo (%s != %s)", l.RepoID, r.ID)
+		return nil, nil, errf(codes.RepoMismatch, "ledger belongs to another repo (%s != %s)", l.RepoID, r.ID)
 	}
 	oldLedgerHash, _ := util.HashJSON(l)
 
@@ -134,7 +135,7 @@ func (e *Engine) RepoMovePlan(toRaw string) (*model.Plan, []model.Warning, error
 	for i := range newL.Entries {
 		if !util.SamePath(filepath.Dir(newL.Entries[i].Target), from) &&
 			!strings.HasPrefix(util.Norm(newL.Entries[i].Target), util.Norm(from)+"/") {
-			return nil, nil, errf("E_REPO_MISMATCH", "entry %s points outside repo: %s", newL.Entries[i].ID, newL.Entries[i].Target)
+			return nil, nil, errf(codes.RepoMismatch, "entry %s points outside repo: %s", newL.Entries[i].ID, newL.Entries[i].Target)
 		}
 		newL.Entries[i].Target = filepath.Join(to, newL.Entries[i].Skill)
 	}
@@ -213,7 +214,7 @@ func (e *Engine) RepoMoveApply(planID string, deleteOld bool) (map[string]any, [
 		return nil, nil, err
 	}
 	if !util.SamePath(c.RepoPath, from) {
-		return nil, nil, errf("E_PLAN_STALE", "config points at %s, plan expected %s", c.RepoPath, from)
+		return nil, nil, errf(codes.PlanStale, "config points at %s, plan expected %s", c.RepoPath, from)
 	}
 	l, err := e.Store.LoadLedger()
 	if err != nil {
@@ -221,13 +222,13 @@ func (e *Engine) RepoMoveApply(planID string, deleteOld bool) (map[string]any, [
 	}
 	lh, _ := util.HashJSON(l)
 	if lh != plan.Payload["oldLedgerHash"] {
-		return nil, nil, errf("E_PLAN_STALE", "ledger changed since plan %s was made", planID)
+		return nil, nil, errf(codes.PlanStale, "ledger changed since plan %s was made", planID)
 	}
 	if _, err := os.Stat(filepath.Join(from, ".skillm", "repo.json")); err != nil {
-		return nil, nil, errf("E_REPO_MISSING", "source repository vanished: %s", from)
+		return nil, nil, errf(codes.RepoMissing, "source repository vanished: %s", from)
 	}
 	if _, err := os.Lstat(to); err == nil {
-		return nil, nil, errf("E_PRECHECK_FAILED", "destination appeared since plan: %s", to)
+		return nil, nil, errf(codes.PrecheckFailed, "destination appeared since plan: %s", to)
 	}
 
 	lock, err := e.Store.AcquireLock("repo.move.apply " + planID)
@@ -266,7 +267,7 @@ func (e *Engine) RepoMoveApply(planID string, deleteOld bool) (map[string]any, [
 	}
 	copied, err := hash.ContentHash(to, nil)
 	if err != nil || copied != plan.Payload["srcHash"] {
-		return fail("repo.move.verifyReplica", errf("E_VERIFY_FAILED", "replica hash mismatch: got %s want %s (%v)", copied, plan.Payload["srcHash"], err))
+		return fail("repo.move.verifyReplica", errf(codes.VerifyFailed, "replica hash mismatch: got %s want %s (%v)", copied, plan.Payload["srcHash"], err))
 	}
 	e.log("repo.move: replica verified, switching projections")
 
@@ -284,11 +285,11 @@ func (e *Engine) RepoMoveApply(planID string, deleteOld bool) (map[string]any, [
 	}
 	for _, en := range newL.Entries {
 		if !wop.IsJunction(en.Path) {
-			return fail("repo.move.verifyLink", errf("E_VERIFY_FAILED", "%s is not a junction after move", en.Path))
+			return fail("repo.move.verifyLink", errf(codes.VerifyFailed, "%s is not a junction after move", en.Path))
 		}
 		gotTarget, terr := wop.ReadTarget(en.Path)
 		if terr != nil || !util.SamePath(gotTarget, en.Target) {
-			return fail("repo.move.verifyTarget", errf("E_VERIFY_FAILED", "junction %s target mismatch: got %q want %q", en.Path, gotTarget, en.Target))
+			return fail("repo.move.verifyTarget", errf(codes.VerifyFailed, "junction %s target mismatch: got %q want %q", en.Path, gotTarget, en.Target))
 		}
 		var ignore []string
 		if a, e2 := adapter.Load(en.Tool); e2 == nil {
@@ -296,12 +297,12 @@ func (e *Engine) RepoMoveApply(planID string, deleteOld bool) (map[string]any, [
 		}
 		gotHash, herr := hash.ContentHash(en.Path, ignore)
 		if herr != nil || gotHash != en.ContentHash {
-			return fail("repo.move.verifyContent", errf("E_VERIFY_FAILED", "content hash mismatch through %s: got %s want %s", en.Path, gotHash, en.ContentHash))
+			return fail("repo.move.verifyContent", errf(codes.VerifyFailed, "content hash mismatch through %s: got %s want %s", en.Path, gotHash, en.ContentHash))
 		}
 	}
 	c2, err := e.Store.LoadConfig()
 	if err != nil || !util.SamePath(c2.RepoPath, to) {
-		return fail("repo.move.verifyConfig", errf("E_VERIFY_FAILED", "config does not point at new repo"))
+		return fail("repo.move.verifyConfig", errf(codes.VerifyFailed, "config does not point at new repo"))
 	}
 
 	// Commit: the checkpoint records the whole switch, including the archive.

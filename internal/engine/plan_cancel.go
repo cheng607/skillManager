@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"skillm/internal/codes"
 	"strings"
 )
 
@@ -15,7 +16,7 @@ import (
 func (e *Engine) PlanCancel(planID string) (map[string]any, error) {
 	planID = strings.TrimSpace(planID)
 	if planID == "" {
-		return nil, errf("E_USAGE", "plan cancel 需要 --plan <id>")
+		return nil, errf(codes.Usage, "plan cancel 需要 --plan <id>")
 	}
 	lock, err := e.Store.AcquireLock("plan.cancel " + planID)
 	if err != nil {
@@ -26,7 +27,7 @@ func (e *Engine) PlanCancel(planID string) (map[string]any, error) {
 	removed := 0
 	p, err := e.Store.LoadPlan(planID)
 	switch {
-	case err != nil && strings.HasPrefix(err.Error(), "E_USAGE"):
+	case err != nil && strings.HasPrefix(err.Error(), string(codes.Usage)):
 		// A malformed id is a usage error, not "already cancelled": reporting
 		// success for "../../meta" would hide the typo.
 		return nil, err

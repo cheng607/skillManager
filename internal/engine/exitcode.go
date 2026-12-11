@@ -1,50 +1,37 @@
 package engine
 
-import "strings"
+import (
+	"strings"
 
-// Exit codes are part of the public CLI contract: scripts and the GUI shells
-// branch on them, so they are defined once here instead of being inferred at
-// every call site.
-const (
-	ExitOK         = 0 // success
-	ExitFailure    = 1 // business failure; the state is unchanged or unchanged by design
-	ExitUsage      = 2 // bad arguments, unknown flag or command
-	ExitNeedsHuman = 3 // state drift, conflict or unfinished transaction: a human must decide
+	"skillm/internal/codes"
 )
 
-// needsHuman lists the codes where retrying the same command cannot help: the
-// disk, the ledger and the plan disagree, or a previous run never finished.
-// They are surfaced as exit 3 so automation stops instead of looping.
-var needsHuman = map[string]bool{
-	"E_PLAN_STALE":           true, // plan was consumed or produced against another state
-	"E_RECOVERY_PENDING":     true, // an unfinished transaction blocks writes
-	"E_PRECHECK_FAILED":      true, // target occupied or state moved since the plan
-	"E_VERIFY_FAILED":        true, // read-back disagreed with the plan
-	"E_LOCKED":               true, // another process holds the write lock
-	"E_REPO_MISMATCH":        true, // config points at a different repository
-	"E_UNSUPPORTED_LOCATION": true, // current location cannot host the chosen layout
-	"E_LEDGER_DRIFT":         true,
-	"E_FILE_DRIFT":           true,
-	"E_LINK_DRIFT":           true,
-	"E_LINK_OCCUPIED":        true,
-	"E_PATH_OCCUPIED":        true,
-	"E_LINK_MISSING":         true,
-}
+// Exit codes are part of the public CLI contract: scripts and the GUI shells
+// branch on them. The numeric values live in internal/codes, next to the codes
+// that choose them; these aliases keep the engine-facing names stable.
+const (
+	ExitOK         = codes.ExitOK         // success
+	ExitFailure    = codes.ExitFailure    // business failure; state is unchanged or unchanged by design
+	ExitUsage      = codes.ExitUsage      // bad arguments, unknown flag or command
+	ExitNeedsHuman = codes.ExitNeedsHuman // drift, conflict or unfinished transaction: a human must decide
+)
 
-// ExitCode maps an error code to its process exit status.
+// ExitCode maps an error code to its process exit status. Registered codes use
+// the class declared in the registry, so "needs a human" is a property of the
+// code rather than a suffix guess. Unknown codes — raised by a future package,
+// or by a caller building its own message — fall back to the drift/occupied
+// heuristic instead of silently becoming exit 1.
 func ExitCode(code string) int {
-	switch {
-	case code == "":
+	if code == "" {
 		return ExitOK
-	case code == "E_USAGE":
-		return ExitUsage
-	case needsHuman[code]:
-		return ExitNeedsHuman
-	case strings.Contains(code, "DRIFT"), strings.Contains(code, "OCCUPIED"):
-		return ExitNeedsHuman
-	default:
-		return ExitFailure
 	}
+	if info, ok := codes.Lookup(codes.Code(code)); ok {
+		return info.Exit
+	}
+	if strings.Contains(code, "DRIFT") || strings.Contains(code, "OCCUPIED") {
+		return ExitNeedsHuman
+	}
+	return ExitFailure
 }
 
 // ExitCodeTable is the human-readable contract printed by `skillm help exits`.

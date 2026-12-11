@@ -19,6 +19,7 @@ import (
 	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 
 	"skillm/internal/cli"
+	"skillm/internal/codes"
 )
 
 //go:embed all:web
@@ -60,7 +61,7 @@ func (a *App) Exec(argv []string) (map[string]any, error) {
 			msg = fmt.Sprintf("core exited with %d", code)
 		}
 		return map[string]any{
-			"ok": false, "error": map[string]any{"code": "E_CORE", "msg": msg},
+			"ok": false, "error": map[string]any{"code": codes.Core, "msg": msg},
 		}, nil
 	}
 	return nil, fmt.Errorf("core returned non-JSON output")

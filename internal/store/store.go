@@ -4,12 +4,12 @@ package store
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
+	"skillm/internal/codes"
 	"skillm/internal/model"
 	"skillm/internal/util"
 )
@@ -106,14 +106,14 @@ func (s *Store) RepoPath() (string, error) {
 		return "", err
 	}
 	if c.RepoPath == "" {
-		return "", fmt.Errorf("E_REPO_MISSING: repository is not configured; run repo init")
+		return "", codes.Errorf(codes.RepoMissing, "repository is not configured; run repo init")
 	}
 	p, err := util.Abs(c.RepoPath)
 	if err != nil {
 		return "", err
 	}
 	if _, err := os.Stat(filepath.Join(p, ".skillm", "repo.json")); err != nil {
-		return "", fmt.Errorf("E_REPO_MISSING: %s is not an initialized repository", p)
+		return "", codes.Errorf(codes.RepoMissing, "%s is not an initialized repository", p)
 	}
 	return p, nil
 }
@@ -123,7 +123,7 @@ func (s *Store) LoadRepo(repoPath string) (*model.Repo, error) {
 	var r model.Repo
 	err := util.ReadJSON(filepath.Join(repoPath, ".skillm", "repo.json"), &r)
 	if err != nil {
-		return nil, fmt.Errorf("E_REPO_MISSING: %w", err)
+		return nil, codes.Errorf(codes.RepoMissing, "%w", err)
 	}
 	return &r, nil
 }
@@ -166,18 +166,18 @@ func (s *Store) SavePlan(p *model.Plan) error {
 func (s *Store) LoadPlan(id string) (*model.Plan, error) {
 	id = strings.TrimSpace(id)
 	if id == "" {
-		return nil, fmt.Errorf("E_USAGE: --plan <id> is required (run the matching plan command first)")
+		return nil, codes.Errorf(codes.Usage, "--plan <id> is required (run the matching plan command first)")
 	}
 	if !validPlanID(id) {
-		return nil, fmt.Errorf("E_USAGE: invalid plan id %q", id)
+		return nil, codes.Errorf(codes.Usage, "invalid plan id %q", id)
 	}
 	path := filepath.Join(s.PlansDir, id+".json")
 	if _, err := os.Stat(path); err != nil {
-		return nil, fmt.Errorf("E_PLAN_STALE: plan %s not found; run `skillm plan list`", id)
+		return nil, codes.Errorf(codes.PlanStale, "plan %s not found; run `skillm plan list`", id)
 	}
 	var p model.Plan
 	if err := util.ReadJSON(path, &p); err != nil {
-		return nil, fmt.Errorf("E_PLAN_STALE: plan %s cannot be read: %v", id, err)
+		return nil, codes.Errorf(codes.PlanStale, "plan %s cannot be read: %v", id, err)
 	}
 	return &p, nil
 }
@@ -260,7 +260,7 @@ func (s *Store) LoadCheckpoint(id string) (*model.Checkpoint, error) {
 	var c model.Checkpoint
 	err := util.ReadJSON(filepath.Join(s.CheckpointsDir, id+".json"), &c)
 	if err != nil {
-		return nil, fmt.Errorf("E_NOT_FOUND: checkpoint %s not found", id)
+		return nil, codes.Errorf(codes.NotFound, "checkpoint %s not found", id)
 	}
 	return &c, nil
 }
@@ -299,9 +299,9 @@ func (s *Store) AcquireLock(reason string) (*Lock, error) {
 	if err != nil {
 		if errors.Is(err, errOSLocked) {
 			if owner := s.lockMetadata(); owner != nil {
-				return nil, fmt.Errorf("E_LOCKED: another skillm instance is writing (pid %d, since %s)", owner.PID, owner.At)
+				return nil, codes.Errorf(codes.Locked, "another skillm instance is writing (pid %d, since %s)", owner.PID, owner.At)
 			}
-			return nil, fmt.Errorf("E_LOCKED: another skillm instance is writing")
+			return nil, codes.Errorf(codes.Locked, "another skillm instance is writing")
 		}
 		return nil, err
 	}

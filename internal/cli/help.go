@@ -28,7 +28,7 @@ const rootUsage = `skillm — 一份内容，多个工具共用
   recover     status|plan|apply|keep          崩溃后的恢复
   plan        list|cancel
   version                                     版本、提交号与构建时间
-  help        [命令] | exits                  帮助与退出码
+  help        [命令] | exits | codes          帮助、退出码与错误码
 
 全局 flag
   --json       输出 JSON 结果（help 与 version 默认给人读）
@@ -39,7 +39,7 @@ const rootUsage = `skillm — 一份内容，多个工具共用
   --here       用当前目录作为仓库路径（repo init）
 
 所有写盘命令都是 plan → apply 两段：plan 只读，apply 必须带 --plan <id>。
-退出码见 skillm help exits。`
+退出码见 skillm help exits，错误码与处置见 skillm help codes。`
 
 var usage = map[string]string{
 	"repo": `repo 子命令

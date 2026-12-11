@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"skillm/internal/codes"
 	"skillm/internal/model"
 	"skillm/internal/util"
 )
@@ -17,10 +18,10 @@ import (
 // of aborting the whole batch.
 func (e *Engine) BatchPlan(rawSkills, tool, op string) (*model.Plan, error) {
 	if strings.TrimSpace(rawSkills) == "" {
-		return nil, errf("E_USAGE", "--skills is required (comma separated)")
+		return nil, errf(codes.Usage, "--skills is required (comma separated)")
 	}
 	if op != "bind" && op != "unbind" && op != "remove" {
-		return nil, errf("E_USAGE", "--op must be bind, unbind or remove")
+		return nil, errf(codes.Usage, "--op must be bind, unbind or remove")
 	}
 	seen := map[string]bool{}
 	skills := []string{}
@@ -32,7 +33,7 @@ func (e *Engine) BatchPlan(rawSkills, tool, op string) (*model.Plan, error) {
 		}
 	}
 	if len(skills) == 0 {
-		return nil, errf("E_USAGE", "no skills given")
+		return nil, errf(codes.Usage, "no skills given")
 	}
 
 	allOps := []model.WriteOp{}
@@ -50,7 +51,7 @@ func (e *Engine) BatchPlan(rawSkills, tool, op string) (*model.Plan, error) {
 			p, err = e.SkillRemovePlan(s)
 		}
 		if err != nil {
-			code, msg := "E_BATCH_ITEM", err.Error()
+			code, msg := codes.BatchItem, err.Error()
 			if be, ok := err.(*BizError); ok {
 				code = be.Code
 			}
@@ -61,7 +62,7 @@ func (e *Engine) BatchPlan(rawSkills, tool, op string) (*model.Plan, error) {
 		subIDs = append(subIDs, p.ID)
 	}
 	if len(subIDs) == 0 {
-		be := errf("E_PRECHECK_FAILED", "batch has no executable items: %d conflict(s)", len(conflicts))
+		be := errf(codes.PrecheckFailed, "batch has no executable items: %d conflict(s)", len(conflicts))
 		be.Hint = "resolve the listed conflicts and re-run the batch"
 		return nil, be
 	}

@@ -1,6 +1,8 @@
 // Package model defines every on-disk structure shared by the core commands.
 package model
 
+import "skillm/internal/codes"
+
 // Repo is .skillm/repo.json — repository identity that travels with the repo.
 type Repo struct {
 	Schema    int    `json:"schema"`
@@ -160,14 +162,14 @@ type Result struct {
 
 // Warning is non-blocking; it never triggers a rollback.
 type Warning struct {
-	Code string `json:"code"`
-	Msg  string `json:"msg"`
+	Code codes.Code `json:"code"`
+	Msg  string     `json:"msg"`
 }
 
 // ErrorInfo is blocking and includes an actionable hint.
 type ErrorInfo struct {
-	Code string `json:"code"`
-	Msg  string `json:"msg"`
-	Path string `json:"path,omitempty"`
-	Hint string `json:"hint,omitempty"`
+	Code codes.Code `json:"code"`
+	Msg  string     `json:"msg"`
+	Path string     `json:"path,omitempty"`
+	Hint string     `json:"hint,omitempty"`
 }

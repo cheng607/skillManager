@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"skillm/internal/adapter"
+	"skillm/internal/codes"
 	"skillm/internal/model"
 	"skillm/internal/util"
 	"skillm/internal/wop"
@@ -21,12 +22,12 @@ import (
 
 // doctorFinding is one concrete problem, addressed at a path or a skill.
 type doctorFinding struct {
-	Code   string `json:"code"`
-	Level  string `json:"level"` // "error" breaks a tool; "warn" is hygiene
-	Target string `json:"target,omitempty"`
-	Tool   string `json:"tool,omitempty"`
-	Msg    string `json:"msg"`
-	Hint   string `json:"hint,omitempty"`
+	Code   codes.Code `json:"code"`
+	Level  string     `json:"level"` // "error" breaks a tool; "warn" is hygiene
+	Target string     `json:"target,omitempty"`
+	Tool   string     `json:"tool,omitempty"`
+	Msg    string     `json:"msg"`
+	Hint   string     `json:"hint,omitempty"`
 }
 
 type findingSpec struct {
@@ -37,17 +38,17 @@ type findingSpec struct {
 // doctorCodes is the single list of what doctor reports. Order is the order
 // shown in the UI: what breaks a tool first, hygiene afterwards.
 var doctorCodes = []struct {
-	Code   string
+	Code   codes.Code
 	Level  string
 	Detail string
 }{
-	{"W_META_GHOST", "error", "%d 个 skill 在 meta 里有登记，但仓库里没有对应目录"},
-	{"W_SKILL_NO_MANIFEST", "error", "%d 个 skill 目录里没有 SKILL.md，工具读不到它"},
-	{"W_FRONTMATTER", "warn", "%d 处 frontmatter 不合法（缺 name/description 或块未闭合）"},
-	{"W_ORPHAN_DIR", "warn", "%d 个目录在仓库里但 meta 没有登记（孤儿目录）"},
-	{"W_LEDGER_ORPHAN", "warn", "%d 条账本条目指向的 skill 已不在 meta 里"},
-	{"W_FOREIGN_ENTRY", "warn", "%d 个工具目录条目不属于本仓库（外部条目，不会被改动）"},
-	{"W_UNTRACKED_LINK", "warn", "%d 条链接指向本仓库却没有账本记录（无法纳管）"},
+	{codes.WMetaGhost, "error", "%d 个 skill 在 meta 里有登记，但仓库里没有对应目录"},
+	{codes.WSkillNoManifest, "error", "%d 个 skill 目录里没有 SKILL.md，工具读不到它"},
+	{codes.WFrontmatter, "warn", "%d 处 frontmatter 不合法（缺 name/description 或块未闭合）"},
+	{codes.WOrphanDir, "warn", "%d 个目录在仓库里但 meta 没有登记（孤儿目录）"},
+	{codes.WLedgerOrphan, "warn", "%d 条账本条目指向的 skill 已不在 meta 里"},
+	{codes.WForeignEntry, "warn", "%d 个工具目录条目不属于本仓库（外部条目，不会被改动）"},
+	{codes.WUntrackedLink, "warn", "%d 条链接指向本仓库却没有账本记录（无法纳管）"},
 }
 
 // DoctorFindings enumerates every problem of the classes listed in doctorCodes.
@@ -77,7 +78,7 @@ func (e *Engine) DoctorFindings() ([]doctorFinding, error) {
 		dir := filepath.Join(p, name)
 		if fi, statErr := os.Stat(dir); statErr != nil || !fi.IsDir() {
 			out = append(out, doctorFinding{
-				Code: "W_META_GHOST", Level: "error", Target: name,
+				Code: codes.WMetaGhost, Level: "error", Target: name,
 				Msg:  "meta 里有这个 skill，但仓库里没有目录 " + dir,
 				Hint: "把目录放回仓库，或者删除这条元数据（skillm skill remove 需要目录存在）",
 			})
@@ -86,7 +87,7 @@ func (e *Engine) DoctorFindings() ([]doctorFinding, error) {
 		manifest := filepath.Join(dir, "SKILL.md")
 		if _, statErr := os.Stat(manifest); statErr != nil {
 			out = append(out, doctorFinding{
-				Code: "W_SKILL_NO_MANIFEST", Level: "error", Target: name,
+				Code: codes.WSkillNoManifest, Level: "error", Target: name,
 				Msg:  dir + " 里没有 SKILL.md",
 				Hint: "补一个带 frontmatter 的 SKILL.md，否则任何工具都读不到它",
 			})
@@ -95,7 +96,7 @@ func (e *Engine) DoctorFindings() ([]doctorFinding, error) {
 		warns := readFrontmatter(manifest, adapter.Frontmatter{Required: []string{"name", "description"}}).Warnings
 		for _, w := range warns {
 			out = append(out, doctorFinding{
-				Code: "W_FRONTMATTER", Level: "warn", Target: name + "/SKILL.md",
+				Code: codes.WFrontmatter, Level: "warn", Target: name + "/SKILL.md",
 				Msg:  w.Msg,
 				Hint: "frontmatter 需要以 --- 开头并闭合，且包含 name 与 description",
 			})
@@ -112,7 +113,7 @@ func (e *Engine) DoctorFindings() ([]doctorFinding, error) {
 				continue
 			}
 			out = append(out, doctorFinding{
-				Code: "W_ORPHAN_DIR", Level: "warn", Target: de.Name(),
+				Code: codes.WOrphanDir, Level: "warn", Target: de.Name(),
 				Msg:  "仓库里有目录 " + de.Name() + "，但 meta 没有登记",
 				Hint: "用「放入仓库」重新导入（会登记元数据），或把它移出仓库",
 			})
@@ -123,7 +124,7 @@ func (e *Engine) DoctorFindings() ([]doctorFinding, error) {
 	for _, en := range l.Entries {
 		if _, ok := meta.Skills[en.Skill]; !ok {
 			out = append(out, doctorFinding{
-				Code: "W_LEDGER_ORPHAN", Level: "warn", Target: en.ID, Tool: en.Tool,
+				Code: codes.WLedgerOrphan, Level: "warn", Target: en.ID, Tool: en.Tool,
 				Msg:  "账本条目 " + en.ID + " 指向的 skill 不在 meta 里",
 				Hint: "跑 `skillm unbind` 断掉它，然后重新接入",
 			})
@@ -152,21 +153,21 @@ func (e *Engine) DoctorFindings() ([]doctorFinding, error) {
 				t, terr := wop.ReadTarget(full)
 				if terr == nil && insideDir(t, p) {
 					out = append(out, doctorFinding{
-						Code: "W_UNTRACKED_LINK", Level: "warn", Target: full, Tool: a.Name,
+						Code: codes.WUntrackedLink, Level: "warn", Target: full, Tool: a.Name,
 						Msg:  "链接指向本仓库，但账本里没有这条记录",
 						Hint: "重新「接入」一次即可纳管（幂等），或手工删除这个链接",
 					})
 					continue
 				}
 				out = append(out, doctorFinding{
-					Code: "W_FOREIGN_ENTRY", Level: "warn", Target: full, Tool: a.Name,
+					Code: codes.WForeignEntry, Level: "warn", Target: full, Tool: a.Name,
 					Msg:  "指向仓库之外的链接，" + a.Name + " 会读它，但 skillm 不接管",
 					Hint: "如果它是手工放的，保持原样；如果要纳管，先删掉再用「接入」重建",
 				})
 				continue
 			}
 			out = append(out, doctorFinding{
-				Code: "W_FOREIGN_ENTRY", Level: "warn", Target: full, Tool: a.Name,
+				Code: codes.WForeignEntry, Level: "warn", Target: full, Tool: a.Name,
 				Msg:  a.Name + " 的目录里有一个 skillm 不接管的目录（外部条目）",
 				Hint: "skillm 不会改动它；把它放进仓库才能真正做到「一份内容」",
 			})
@@ -175,7 +176,7 @@ func (e *Engine) DoctorFindings() ([]doctorFinding, error) {
 
 	// Stable order: by code (as declared), then target, so repeated runs and
 	// the UI list do not shuffle.
-	rank := map[string]int{}
+	rank := map[codes.Code]int{}
 	for i, c := range doctorCodes {
 		rank[c.Code] = i
 	}
@@ -194,7 +195,7 @@ func doctorWarnings(findings []doctorFinding) []model.Warning {
 	if len(findings) == 0 {
 		return nil
 	}
-	counts := map[string]int{}
+	counts := map[codes.Code]int{}
 	for _, f := range findings {
 		counts[f.Code]++
 	}

@@ -16,7 +16,7 @@ func errCode(err error) string {
 		return ""
 	}
 	if be, ok := err.(*BizError); ok {
-		return be.Code
+		return string(be.Code)
 	}
 	msg := err.Error()
 	if i := strings.IndexByte(msg, ':'); i > 0 && strings.HasPrefix(msg, "E_") {

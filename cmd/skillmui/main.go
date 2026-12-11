@@ -20,6 +20,7 @@ import (
 	"path"
 	"path/filepath"
 	"runtime"
+	"skillm/internal/codes"
 	"strings"
 	"time"
 )
@@ -145,13 +146,13 @@ func main() {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/exec", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		reject := func(code, msg string, status int) {
+		reject := func(code codes.Code, msg string, status int) {
 			b, _ := json.Marshal(map[string]any{"ok": false, "error": map[string]any{"code": code, "msg": msg}})
 			w.WriteHeader(status)
 			w.Write(b)
 		}
 		if r.Method != http.MethodPost {
-			reject("E_USAGE", "POST required", http.StatusMethodNotAllowed)
+			reject(codes.Usage, "POST required", http.StatusMethodNotAllowed)
 			return
 		}
 		// Origin/Host checks stop a web page from driving the local API via
@@ -161,23 +162,23 @@ func main() {
 		if origin != "" {
 			expected := "http://" + r.Host
 			if !strings.EqualFold(origin, expected) && !strings.EqualFold(origin, "https://"+r.Host) {
-				reject("E_FORBIDDEN", "origin not allowed", http.StatusForbidden)
+				reject(codes.Forbidden, "origin not allowed", http.StatusForbidden)
 				return
 			}
 		}
 		presented := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 		if subtle.ConstantTimeCompare([]byte(presented), []byte(token)) != 1 {
-			reject("E_FORBIDDEN", "bearer token required", http.StatusForbidden)
+			reject(codes.Forbidden, "bearer token required", http.StatusForbidden)
 			return
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, maxRequestBytes)
 		var req request
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || len(req.Argv) == 0 {
-			reject("E_USAGE", "argv is required", http.StatusBadRequest)
+			reject(codes.Usage, "argv is required", http.StatusBadRequest)
 			return
 		}
 		if err := validateArgv(req.Argv); err != nil {
-			reject("E_USAGE", err.Error(), http.StatusBadRequest)
+			reject(codes.Usage, err.Error(), http.StatusBadRequest)
 			return
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), coreTimeout)
@@ -222,13 +223,13 @@ func main() {
 				}
 				result = map[string]any{
 					"ok": false, "error": map[string]any{
-						"code": "E_CORE", "msg": msg,
+						"code": codes.Core, "msg": msg,
 					},
 				}
 			} else {
 				result = map[string]any{
 					"ok": false, "error": map[string]any{
-						"code": "E_CORE", "msg": "core returned non-JSON",
+						"code": codes.Core, "msg": "core returned non-JSON",
 					},
 				}
 			}

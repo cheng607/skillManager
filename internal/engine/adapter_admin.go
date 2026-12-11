@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 
 	"skillm/internal/adapter"
+	"skillm/internal/codes"
 	"skillm/internal/model"
 	"skillm/internal/util"
 	"skillm/internal/wop"
@@ -74,7 +75,7 @@ func (e *Engine) AdapterList() (map[string]any, error) {
 // AdapterShow returns one adapter's editable fields.
 func (e *Engine) AdapterShow(id string) (map[string]any, error) {
 	if id == "" {
-		return nil, errf("E_USAGE", "tool adapter show <id>")
+		return nil, errf(codes.Usage, "tool adapter show <id>")
 	}
 	a, err := adapter.Load(id)
 	if err != nil {
@@ -92,7 +93,7 @@ func (e *Engine) AdapterSave(raw []byte) (map[string]any, error) {
 	}
 	p, ok := adapter.UserPath(a.ID)
 	if !ok {
-		return nil, errf("E_STATE", "cannot resolve adapter directory")
+		return nil, errf(codes.State, "cannot resolve adapter directory")
 	}
 	content, err := jsonBytes(a)
 	if err != nil {
@@ -133,7 +134,7 @@ func (e *Engine) AdapterSave(raw []byte) (map[string]any, error) {
 // projections is now part of the transaction instead of a destructive bypass.
 func (e *Engine) AdapterRemove(id string, force bool) (map[string]any, error) {
 	if id == "" {
-		return nil, errf("E_USAGE", "tool adapter remove <id>")
+		return nil, errf(codes.Usage, "tool adapter remove <id>")
 	}
 	a, err := adapter.Load(id)
 	if err != nil {
@@ -142,7 +143,7 @@ func (e *Engine) AdapterRemove(id string, force bool) (map[string]any, error) {
 	custom := adapter.HasCustom(id)
 	tomb, ok := adapter.TombstonePath(id)
 	if !ok {
-		return nil, errf("E_STATE", "cannot resolve adapter directory")
+		return nil, errf(codes.State, "cannot resolve adapter directory")
 	}
 	projections := 0
 	cpID, err := e.applyImmediate("adapter.remove", "移除工具 "+a.Name, func(backupDir string) ([]model.WriteOp, error) {
@@ -184,7 +185,7 @@ func (e *Engine) AdapterRemove(id string, force bool) (map[string]any, error) {
 		if custom {
 			p, pok := adapter.UserPath(id)
 			if !pok {
-				return nil, errf("E_STATE", "cannot resolve adapter path")
+				return nil, errf(codes.State, "cannot resolve adapter path")
 			}
 			ops = append(ops, model.WriteOp{
 				Op: "file.remove", Path: p,
@@ -211,19 +212,19 @@ func (e *Engine) AdapterRemove(id string, force bool) (map[string]any, error) {
 		}
 		for _, en := range l.Entries {
 			if en.Tool == id {
-				return errf("E_VERIFY_FAILED", "ledger entry %s survived adapter removal", en.ID)
+				return errf(codes.VerifyFailed, "ledger entry %s survived adapter removal", en.ID)
 			}
 		}
 		if custom {
 			if p, pok := adapter.UserPath(id); pok {
 				if _, statErr := os.Stat(p); statErr == nil {
-					return errf("E_VERIFY_FAILED", "adapter file still exists: %s", p)
+					return errf(codes.VerifyFailed, "adapter file still exists: %s", p)
 				}
 			}
 			return nil
 		}
 		if !adapter.Hidden(id) {
-			return errf("E_VERIFY_FAILED", "built-in %s is still visible after removal", id)
+			return errf(codes.VerifyFailed, "built-in %s is still visible after removal", id)
 		}
 		return nil
 	})
@@ -245,14 +246,14 @@ func (e *Engine) AdapterRemove(id string, force bool) (map[string]any, error) {
 // AdapterRestore makes a hidden built-in adapter visible again.
 func (e *Engine) AdapterRestore(id string) (map[string]any, error) {
 	if id == "" {
-		return nil, errf("E_USAGE", "tool adapter restore <id>")
+		return nil, errf(codes.Usage, "tool adapter restore <id>")
 	}
 	if !adapter.Hidden(id) {
-		return nil, errf("E_NOT_FOUND", "%s is not a hidden built-in adapter", id)
+		return nil, errf(codes.NotFound, "%s is not a hidden built-in adapter", id)
 	}
 	tomb, ok := adapter.TombstonePath(id)
 	if !ok {
-		return nil, errf("E_STATE", "cannot resolve adapter directory")
+		return nil, errf(codes.State, "cannot resolve adapter directory")
 	}
 	cpID, err := e.applyImmediate("adapter.restore", "恢复内置工具 "+id, func(backupDir string) ([]model.WriteOp, error) {
 		return []model.WriteOp{{
@@ -262,7 +263,7 @@ func (e *Engine) AdapterRestore(id string) (map[string]any, error) {
 		}}, nil
 	}, func() error {
 		if adapter.Hidden(id) {
-			return errf("E_VERIFY_FAILED", "%s is still hidden after restore", id)
+			return errf(codes.VerifyFailed, "%s is still hidden after restore", id)
 		}
 		return nil
 	})
@@ -276,7 +277,7 @@ func (e *Engine) AdapterRestore(id string) (map[string]any, error) {
 // AdapterTest re-probes one adapter and explains every candidate path.
 func (e *Engine) AdapterTest(id string) (map[string]any, error) {
 	if id == "" {
-		return nil, errf("E_USAGE", "tool adapter test <id>")
+		return nil, errf(codes.Usage, "tool adapter test <id>")
 	}
 	a, err := adapter.Load(id)
 	if err != nil {

@@ -213,6 +213,7 @@ skillManager/
 │   ├── store/                                       仓库读写、锁、账本
 │   ├── adapter/                                     工具适配层，data/workbuddy.json 为声明式配置
 │   ├── version/                                     版本号常量，build.sh 用 -ldflags 注入
+│   ├── codes/                                       错误码与提示码登记表（码/含义/处置/退出码）
 │   ├── model/ frontmatter/ hash/ util/ wop/         数据模型、YAML 解析、指纹、路径与进程工具
 ├── web/                                             前端（原生 JS + CSS，无构建步骤，内嵌进 exe）
 ├── tools/
