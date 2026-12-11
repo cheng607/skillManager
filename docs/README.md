@@ -25,19 +25,17 @@
 | `brand/dist/spec.md` | 标志规范：母题、比例、安全区、颜色、小尺寸适配 |
 | `brand/dist/*.svg` · `*.png` | 交付件：`mark.svg`（主标）、`mark-mono`、`mark-reverse`、`mark-icon*`、`safe-zone`，以及图标各档位 PNG |
 | `brand/dist/_shelf3/` | 备选方案（三本在架版），现行方案为五本，保留供对照 |
-| `brand/archive/` | 过程档案：需求简报、母题推导、书脊对比图、`motif-probe/` 探针页 |
+| `brand/archive/` | 过程档案：需求简报、母题推导、书脊对比图 |
 | `brand/sheet02.html` · `poster.png` | 标志藤图与海报 |
 
 `web/logo.svg`、`web/logo-small.svg`、`web/favicon.png`、`build/appicon.*` 都由 `gen.py` + `build/make-icons.sh` 派生，不要单独手改。
 
 ### `prototype/`
 
-界面原型与验证截图。
+界面原型。
 
 | 路径 | 内容 |
 |---|---|
 | `prototype/index.html` | 完整交互原型（静态 HTML，可直接浏览器打开） |
-| `prototype/shots/` | 逐轮验证截图：四屏、批量选择、深色模式、窄窗适配、图标落地、分组叠卡 |
-| `prototype/archive/` | 早期版式变体（`_v1-matrix`、`_v2-repo`） |
 
-截图是验收证据，不是设计稿——真实界面以 `web/` 为准。
+视觉验收用的过程截图（逐轮四屏、深色模式、窄窗适配、图标落地等）属于本地工作记录，不随仓库发布；真实界面以 `web/` 为准。

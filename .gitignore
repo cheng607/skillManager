@@ -15,6 +15,17 @@
 # 只服务本机，不随仓库走。需要长期留存的脚本一律放 tools/ 或 docs/。
 /.workbuddy/
 
+# 设计过程产物：逐轮截图、探针页、作废原型、标志比稿。
+# 都是本地工作记录，能重跑再生成，不随仓库发布（clone 体积是主要理由）。
+/docs/prototype/shots/
+/docs/prototype/archive/
+/docs/brand/archive/motif-probe/
+/docs/brand/brand02.png
+
+# 一次性截图脚本，功能重叠、无人引用
+/tools/mock/shot.mjs
+/tools/mock/shot2.mjs
+
 # 临时目录与工具本地产物
 /tmp/
 /tools/**/*.exe
