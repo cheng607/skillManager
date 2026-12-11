@@ -202,7 +202,9 @@ func TestRunUsageErrors(t *testing.T) {
 	}{
 		{name: "完全没有参数", argv: nil, wantMsg: "缺少命令"},
 		{name: "未知命令组", argv: []string{"nope"}, wantMsg: "unknown command: nope"},
-		{name: "命令组缺子命令", argv: []string{"skill"}, wantMsg: "unknown command: skill"},
+		{name: "子命令拼错", argv: []string{"skill", "lst"}, wantMsg: "unknown command: skill lst"},
+		{name: "三级命令缺子命令", argv: []string{"tool", "adapter"}, wantMsg: "tool adapter 缺少子命令"},
+		{name: "命令组缺子命令", argv: []string{"skill"}, wantMsg: "skill 缺少子命令"},
 		{name: "apply 少 --plan", argv: []string{"skill", "apply"}, wantMsg: "需要 --plan"},
 		{name: "apply 的 --plan 为空", argv: []string{"repo", "apply", "--plan="}, wantMsg: "需要 --plan"},
 		{name: "未知 flag 走用法错误", argv: []string{"skill", "add", "--nope"}, wantMsg: "unknown flag"},

@@ -45,6 +45,16 @@ ck "skillm skill add --help rc" "$rc" 0
 ckc "command help shows usage" "$out" "skill add <文件夹"
 run "$SKILLM" help exits
 ck "skillm help exits rc" "$rc" 0
+run "$SKILLM" help commands --json
+ck "help commands rc" "$rc" 0
+# 每个登记的命令都必须有自己的 --help 页：漏写帮助就是命令在文档里不存在。
+# 列表来自二进制本身（help commands --json），不是脚本里抄的一份。
+CMDS=$(printf '%s' "$out" | python -c "import sys,json;[print(' '.join(c['path'])) for c in json.load(sys.stdin)['data']['commands']]" 2>/dev/null)
+ck "help commands lists the table" "$([ -n "$CMDS" ] && echo yes)" "yes"
+for p in $CMDS; do
+  run "$SKILLM" $p --help
+  ck "help page for [$p]" "$rc" 0
+done
 run "$SKILLM" --bogus
 ck "unknown flag rc" "$rc" 2
 

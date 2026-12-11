@@ -10,7 +10,7 @@
 go run ./cmd/skillm repo info
 ```
 
-所有命令都支持 `--json`。默认输出 JSON，仅 `help` 与 `version` 例外——这两个默认给人读，加 `--json` 时仍返回结构化结果。`help codes` 属于 help，同样默认给人读，`--json` 返回 `{code, desc, fix, exit}` 列表。写盘命令是 `plan → apply` 两段：`plan` 只读、不落盘，`apply` 必须带 `--plan <id>`。脚本里想一步到位就加 `--yes`（生成计划后立即执行），只想看会发生什么就加 `--dry-run`（跑同样的预检、列出 WriteOp，不写盘也不落计划）。
+所有命令都支持 `--json`。默认输出 JSON，仅 `help` 与 `version` 例外——这两个默认给人读，加 `--json` 时仍返回结构化结果。`help codes` 属于 help，同样默认给人读，`--json` 返回 `{code, desc, fix, exit}` 列表；`help commands` 同理，`--json` 返回 `{path, syn, plan}` 列表（`plan` 为真表示该命令必须带 `--plan`）。写盘命令是 `plan → apply` 两段：`plan` 只读、不落盘，`apply` 必须带 `--plan <id>`。脚本里想一步到位就加 `--yes`（生成计划后立即执行），只想看会发生什么就加 `--dry-run`（跑同样的预检、列出 WriteOp，不写盘也不落计划）。
 
 ## 命令
 
@@ -69,7 +69,10 @@ skillm recover keep <txnId>
 
 # 帮助
 skillm --help | skillm <命令> --help | skillm help exits | skillm help codes
+skillm help commands          # 全部命令与单行用法（--json 返回结构化列表）
 ```
+
+命令表是**生成的**，不是抄的：每条的用法与说明都来自 `internal/cli/registry.go` 的登记表，`skillm help commands` 打印的就是那张表本身。加一个命令只需在登记表加一行、在 `handlers.go` 写它的函数，`--help`、组页、`help commands` 与 e2e 的帮助页循环会同时跟上。
 
 `skill list` 的过滤在合并磁盘与 meta 之后进行，`count` 是过滤后条数、`total` 是仓库总数：
 
