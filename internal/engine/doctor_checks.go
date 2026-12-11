@@ -67,8 +67,17 @@ func (e *Engine) DoctorFindings() ([]doctorFinding, error) {
 		return nil, err
 	}
 	managed := map[string]bool{}
+	var managedByPath []string
 	for _, en := range l.Entries {
-		managed[normalizeKey(en.Path)] = true
+		// DirKey is the physical answer (volume serial + file index) and needs
+		// no help with junctions, 8.3 names or subst drives. The spelling is
+		// only kept for entries whose folder is gone, where there is no
+		// directory left to ask about.
+		if k, ok := util.DirKey(en.Path); ok {
+			managed[k] = true
+			continue
+		}
+		managedByPath = append(managedByPath, en.Path)
 	}
 
 	var out []doctorFinding
@@ -146,7 +155,7 @@ func (e *Engine) DoctorFindings() ([]doctorFinding, error) {
 		}
 		for _, de := range items {
 			full := filepath.Join(a.SkillsDir, de.Name())
-			if managed[normalizeKey(full)] {
+			if isManaged(managed, managedByPath, full) {
 				continue
 			}
 			if wop.IsJunction(full) {
@@ -210,18 +219,60 @@ func doctorWarnings(findings []doctorFinding) []model.Warning {
 	return warns
 }
 
-// normalizeKey makes path comparison case-insensitive on Windows without
-// touching the path itself.
-func normalizeKey(p string) string {
-	c, err := util.Abs(p)
-	if err != nil {
-		c = p
+// isManaged answers "does the ledger already own this directory" without caring
+// how either side spells it. Two spellings of one directory (link vs target, 8.3
+// vs long, subst vs real drive) produce the same DirKey; the string list is the
+// fallback for a ledger entry whose folder has been deleted, where there is no
+// directory handle to compare.
+func isManaged(keys map[string]bool, paths []string, full string) bool {
+	if k, ok := util.DirKey(full); ok && keys[k] {
+		return true
 	}
-	return strings.ToLower(filepath.Clean(c))
+	for _, p := range paths {
+		if util.SamePath(p, full) {
+			return true
+		}
+	}
+	return false
 }
 
-// insideDir reports whether child lives inside dir (not equal).
+// insideDir reports whether child lives inside dir (not equal). Both sides go
+// through util.Canonical first: the repo path and a link target reach the same
+// directory through a junction, an 8.3 short name or a subst drive, and a
+// lowercased string prefix then answers "no" for entries that plainly do live
+// in the repo — which turns every link into a foreign entry.
+//
+// The comparison is by path component rather than raw string prefix so that a
+// drive root works: "c:" carries no trailing separator to match against, yet
+// it contains every directory on C:.
+//
+// A path that no longer exists keeps the spelling it was given (Canonical
+// reports ok=false there): that can only miss a match, never invent one.
 func insideDir(child, dir string) bool {
-	c, d := normalizeKey(child), normalizeKey(dir)
-	return strings.HasPrefix(c, d+string(filepath.Separator))
+	c, _ := util.Canonical(child)
+	d, _ := util.Canonical(dir)
+	return hasSegmentPrefix(splitSegments(c), splitSegments(d))
+}
+
+// splitSegments is the component view of a path, lowercased and slash-normalized.
+func splitSegments(p string) []string {
+	p = util.Norm(p)
+	if p == "" {
+		return nil
+	}
+	return strings.Split(p, "/")
+}
+
+// hasSegmentPrefix reports whether d is a proper prefix of c, component by
+// component, so "c:/repo2" is not inside "c:/repo".
+func hasSegmentPrefix(c, d []string) bool {
+	if len(d) == 0 || len(c) <= len(d) {
+		return false
+	}
+	for i := range d {
+		if c[i] != d[i] {
+			return false
+		}
+	}
+	return true
 }

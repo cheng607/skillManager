@@ -6,10 +6,45 @@ import (
 	"strings"
 )
 
-// Path identity helpers. Three separate questions, three separate answers:
+// Path identity helpers. Four separate questions, four separate answers:
 // whether something is a directory (os.Stat), where a directory really lives
-// (RealPath), and whether two paths are the same directory (SameDir).
+// for display (RealPath), which single spelling every alias of a directory
+// shares (Canonical), and whether two paths are the same directory (SameDir).
 // Mixing them up is what makes junction points on Windows look broken.
+
+// Canonical returns the one spelling that every alias of a directory shares:
+// 8.3 short names expanded, junctions and symlinks followed, subst drives
+// resolved to the volume they live on. Use it as an identity key. It is not a
+// display string — RealPath is — because the expansion can look nothing like
+// what the user typed.
+//
+// ok is false when part of the path does not exist, which happens to every
+// ledger entry whose folder was deleted. The returned value is then canonical
+// only down to the deepest existing ancestor, with the missing tail kept
+// verbatim: alias forms live in the prefix, so this is still better than the
+// input, but callers must not treat it as a key.
+func Canonical(p string) (string, bool) {
+	if p == "" {
+		return "", false
+	}
+	abs, err := filepath.Abs(p)
+	if err != nil {
+		return filepath.ToSlash(p), false
+	}
+	abs = filepath.Clean(abs)
+	tail := ""
+	for cur := abs; ; {
+		if real, ok := canonicalStep(cur); ok {
+			return filepath.ToSlash(filepath.Join(real, tail)), tail == ""
+		}
+		parent := filepath.Dir(cur)
+		if parent == cur { // reached a drive root that would not open
+			return filepath.ToSlash(abs), false
+		}
+		tail = filepath.Join(filepath.Base(cur), tail)
+		cur = parent
+	}
+}
 
 // RealPath resolves p to the physical path it refers to. exact is false when
 // some component could not be resolved — a missing tail, a junction whose
