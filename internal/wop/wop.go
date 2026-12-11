@@ -310,10 +310,11 @@ func gitClone(op model.WriteOp) error {
 	// `--` terminates option parsing so even an unexpected URL cannot be
 	// interpreted as a git flag.
 	args = append(args, "--", url, target)
-	cmd := exec.Command("git", args...)
-	if out, err := cmd.CombinedOutput(); err != nil {
+	// Bounded on purpose: a dead host must fail the plan instead of freezing
+	// the window on "执行中" until the user kills the process.
+	if _, _, err := GitRun(GitCloneTimeout, "", args...); err != nil {
 		_ = removeAny(target)
-		return codes.Errorf(codes.GitCloneFailed, "%v: %s", err, strings.TrimSpace(string(out)))
+		return codes.Errorf(codes.GitCloneFailed, "%v", err)
 	}
 	if _, err := os.Stat(filepath.Join(op.Target, "SKILL.md")); err != nil {
 		_ = removeAny(op.Target)

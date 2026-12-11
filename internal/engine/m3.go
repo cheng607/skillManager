@@ -2,7 +2,6 @@
 package engine
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -250,47 +249,17 @@ func skillIgnore() []string {
 
 // ---------------------------------------------------------------- git entry
 
-// gitRun executes git with a fixed argument vector (never a shell string).
+// gitRun runs a local git command (rev-parse and friends). Anything that talks
+// to a remote must go through wop.GitRun with GitRemoteTimeout directly: a
+// uniform bound is what keeps an unreachable host from hanging apply forever.
 func gitRun(dir string, args ...string) (string, error) {
-	cmd := exec.Command("git", args...)
-	if dir != "" {
-		cmd.Dir = dir
-	}
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		return "", fmt.Errorf("git %s: %v: %s", strings.Join(args, " "), err, strings.TrimSpace(string(out)))
-	}
-	return strings.TrimSpace(string(out)), nil
+	out, _, err := wop.GitRun(wop.GitLocalTimeout, dir, args...)
+	return out, err
 }
 
 // gitCheckTimeout bounds the plan-time remote probe: a plan must not hang for
 // minutes because a host is unreachable.
 const gitCheckTimeout = 20 * time.Second
-
-// gitRunBounded runs git with a deadline and reports its exit code, which is how
-// ls-remote distinguishes "no such ref" (2) from "cannot reach the repo".
-func gitRunBounded(d time.Duration, dir string, args ...string) (string, int, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), d)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, "git", args...)
-	if dir != "" {
-		cmd.Dir = dir
-	}
-	out, err := cmd.CombinedOutput()
-	code := 0
-	if err != nil {
-		var ee *exec.ExitError
-		if errors.As(err, &ee) {
-			code = ee.ExitCode()
-		} else {
-			code = -1
-		}
-	}
-	if ctx.Err() == context.DeadlineExceeded {
-		return strings.TrimSpace(string(out)), code, fmt.Errorf("git 超时（%s）", d)
-	}
-	return strings.TrimSpace(string(out)), code, err
-}
 
 // firstLine keeps a hint on one line: git's fatal messages are multi-line and
 // bury the actual cause in boilerplate.
@@ -307,6 +276,13 @@ func firstLine(s string) string {
 // that the branch or tag exists. Without this the plan said ok:true and the
 // clone only failed at apply time, which makes the preview a lie.
 func (e *Engine) checkGitSource(url, ref string) error {
+	return e.checkGitSourceWithin(gitCheckTimeout, url, ref)
+}
+
+// checkGitSourceWithin is checkGitSource with an explicit budget. The timeout
+// branch is otherwise only observable after a real 20s stall, so the deadline
+// is a parameter instead of a constant read inside.
+func (e *Engine) checkGitSourceWithin(d time.Duration, url, ref string) error {
 	args := []string{"ls-remote", "--exit-code"}
 	if ref != "" {
 		// A ref is either a branch or a tag; check both the way clone --branch
@@ -319,7 +295,7 @@ func (e *Engine) checkGitSource(url, ref string) error {
 	if ref != "" {
 		args = append(args, ref)
 	}
-	out, code, err := gitRunBounded(gitCheckTimeout, "", args...)
+	out, code, err := wop.GitRun(d, "", args...)
 	fail := func(c codes.Code, msg string, hint string) error {
 		be := errf(c, "%s", msg)
 		be.Hint = hint
@@ -332,6 +308,11 @@ func (e *Engine) checkGitSource(url, ref string) error {
 	case err != nil && code == 2:
 		return fail(codes.GitSource, fmt.Sprintf("%s 没有可克隆的分支", url),
 			"空仓库无法 clone；确认这是代码仓库而不是普通目录")
+	case err != nil && errors.Is(err, wop.ErrGitTimeout):
+		// Distinct from "git said no": the host never answered in time, so
+		// blaming the URL or the ref would send the user down the wrong path.
+		return fail(codes.GitSource, fmt.Sprintf("访问 %s 超时（%s）", url, d),
+			"网络不可达或站点响应过慢；确认地址在浏览器能打开，或换用可达的镜像后再试")
 	case err != nil:
 		detail := firstLine(out)
 		if detail == "" {
@@ -440,7 +421,9 @@ func (e *Engine) SkillUpstream(id string) (map[string]any, error) {
 		// A ref may be a branch or a tag; ask for both and prefer the branch.
 		remoteArgs = []string{"ls-remote", m.Source.From, "refs/heads/" + ref, "refs/tags/" + ref}
 	}
-	remoteOut, remoteErr := gitRun(dir, remoteArgs...)
+	// Talks to the remote, so it gets the remote budget rather than the local
+	// one. The exit code is ignored here: any failure just means "unavailable".
+	remoteOut, _, remoteErr := wop.GitRun(wop.GitRemoteTimeout, dir, remoteArgs...)
 	remoteCommit, remoteRef := "", ""
 	if remoteErr == nil {
 		for _, line := range strings.Split(remoteOut, "\n") {

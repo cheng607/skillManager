@@ -155,10 +155,10 @@ var all = []Info{
 	{AdapterInvalid, "适配器定义不合法：JSON、字段或 ID 不合规", "按提示修 JSON 后重新保存", ExitFailure},
 	{ToolNotDetected, "工具已定义，但技能目录探测不到", "先安装/启动该工具，或手填目录", ExitFailure},
 
-	{GitSource, "git 源不可用：地址不对、无法访问或空仓库", "检查地址、网络与权限", ExitFailure},
+	{GitSource, "git 源不可用：地址不对、无法访问、访问超时或空仓库", "确认地址可访问且不是空仓库；超时多为网络问题", ExitFailure},
 	{GitRefNotFound, "远端没有指定的分支或标签", "先 ls-remote 确认引用名", ExitFailure},
 	{GitMissing, "PATH 里没有 git 可执行文件", "安装 git 或加入 PATH", ExitFailure},
-	{GitCloneFailed, "克隆失败：URL/ref 非法或网络中断", "修地址或网络后重试", ExitFailure},
+	{GitCloneFailed, "克隆失败：URL/ref 非法、网络中断，或在 2 分钟内未完成", "修地址或网络后重试；超大仓库先在本地 git clone，再用「放入仓库」导入", ExitFailure},
 
 	{WMetaGhost, "meta 里登记了 skill，仓库里没有对应目录", "把目录放回仓库，或删除该元数据", ExitOK},
 	{WSkillNoManifest, "skill 目录里没有 SKILL.md，工具读不到它", "补 SKILL.md", ExitOK},
