@@ -118,13 +118,17 @@ skillm skill list --group 文档 --state on --q pdf
 ## 存储布局
 
 - 仓库内 `D:/skills/.skillm/`：`repo.json`、`meta.json`（分组/标签/来源/commit）、`.gitignore` —— 可入 git。
-- 机器级 `%LOCALAPPDATA%/skillm/`：`config.json`（仓库路径）、`ledger.json`（链接账本）、`plans/`、`checkpoints/`、`backups/`、`logs/`、`lock` —— 不入 git。
+- 机器级 `%LOCALAPPDATA%/skillm/`：`config.json`（仓库路径）、`ledger.json`（链接账本）、`plans/`（含 `plans/consumed/` 回执）、`checkpoints/`、`backups/`、`logs/`、`adapters/`（自定义适配器）、`lock` —— 不入 git。
 
 指纹分两层：`contentHash` 排除 WorkBuddy 写入的 `BUILD_INFO.json`、`.DS_Store`、`Thumbs.db`、`.git`；raw hash 含全部。
 
 ## 写入协议与恢复
 
 `plan` → 全局锁 → precheck 复核 → 备份 → 逐 op 执行（每步写审计日志与 progress 事件）→ 回读哈希/链接目标 → 写账本与检查点。任一步失败逆序补偿并写失败标记。
+
+审计日志（`logs/<日期>.log`）不是可选装饰：恢复就是把它读回来重建未完成事务。因此它的失败按阶段区分——**写之前**的 `txn.start` 写不进去，命令直接以 `E_STATE` 中止，绝不开始动文件；**写之后**的审计行写不进去，命令仍报成功，只往 stderr 事件流里补一条提示，因为改动已经生效，报失败才是撒谎。
+
+任何命令 panic 都会被命令层兜住：stdout 仍是那一条 `{"ok":false,"error":{"code":"E_INTERNAL",...}}`，退出码 1，栈打到 stderr。桌面壳因此不会因为一次操作崩掉窗口。
 
 进程被杀会留下 `txn.start` 而无终止事件：`doctor` 在 warnings 里报 `W_RECOVERY_PENDING`，此后所有 `apply` 以 `E_RECOVERY_PENDING` 失败（退出码 3），必须显式选择：
 

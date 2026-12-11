@@ -38,7 +38,7 @@ SkillM 把这些副本收敛成一个仓库。工具的 skill 目录里只放指
 | **skill** | 一个含 `SKILL.md` 的文件夹，可分组、可启用与停用 |
 | **工具** | 读取 skill 的外部程序（当前适配 WorkBuddy），其定义为一份 JSON |
 | **接入** | 在工具的 skill 目录里为某个 skill 创建 junction 的动作 |
-| **检查点** | 写入前生成的状态快照，可用于回滚 |
+| **检查点** | 每次 apply 成功后落盘的一条记录：做了哪些操作、做完后的状态哈希、被覆盖的原件在哪；可据此回到那一刻 |
 
 ## 功能特性
 
@@ -116,7 +116,8 @@ SkillM-Setup-<版本>.exe /S /D=D:\Apps\SkillM
 |---|---|---|
 | skill 本体 | 初始化时选定的仓库目录，元数据在 `.skillm/` | 唯一的真相源，可纳入版本管理 |
 | 本机配置 | `%LOCALAPPDATA%\skillm\config.json` | 仅记录仓库路径；不随仓库迁移，换机器需重新配置 |
-| 运行记录 | `%LOCALAPPDATA%\skillm\` 下的 `ledger.json`、`plans/`、`checkpoints/`、`backups/` | 链接账本、计划、恢复点与备份 |
+| 运行记录 | `%LOCALAPPDATA%\skillm\` 下的 `ledger.json`、`plans/`（含 `plans/consumed/`）、`checkpoints/`、`backups/`、`logs/` | 链接账本、待应用与已应用的计划、恢复点、备份、事务日志 |
+| 自定义适配器 | `%LOCALAPPDATA%\skillm\adapters\*.json` | 新增工具只需放一份 JSON，不用改代码 |
 | 日志 | 启动失败时写入程序同级的 `SkillM.log` | 程序无控制台，日志是唯一的现场 |
 
 配置与仓库分离是有意设计：仓库可以纳入 git、可以拷贝给别人，而本机路径不会跟着走。
@@ -169,7 +170,7 @@ winget install --id NSIS.NSIS -e
 
 ```bash
 go test ./...                      # 单元测试：指纹、plan、补偿、冲突判定
-bash tools/e2e/e2e-contract.sh     # CLI 契约，72 项
+bash tools/e2e/e2e-contract.sh     # CLI 契约，174 项
 bash tools/e2e/e2e-fixes.sh        # 修复回归，12 项
 ```
 
@@ -233,13 +234,13 @@ skillManager/
 - 上游能力仅提供比较（`skill upstream`），尚不自动拉取。
 - 不包含常驻监听、系统托盘与内置编辑器。
 - 仅支持 Windows，链接机制依赖 NTFS。
-- 演示数据：`doc-writer` 等 11 个测试 skill，以及 `git-probe`（源目录 `D:/skillm-git-source`），可用 `skill remove` 移出。
+- 演示数据：`tools/mock/` 的固定数据含 `doc-writer` 等 13 个 skill 与一条 `git-probe`（源目录占位为 `D:/tmp/skillm-git-source`），仅用于离线渲染，路径不是真实机器。
 
 ## 验收状态
 
 - WorkBuddy 的技能列表能识别 junction skill 并正常调用；断开后消失，恢复后重新出现。
 - 批量接入与断开、跨盘 `repo move` 及回迁、跨盘 `skill remove` 与恢复均已实测通过。
-- `go vet`、`gofmt`、`go test ./...` 全绿；端到端契约 72/72，修复回归 12/12。同样的检查在 CI（`.github/workflows/ci.yml`，windows-latest）上随每次推送执行。
+- `go vet`、`gofmt`、`go test ./...` 全绿；端到端契约 174/174，修复回归 12/12。同样的检查在 CI（`.github/workflows/ci.yml`，windows-latest）上随每次推送执行。
 - 界面侧的四屏布局、批量选择、深色模式、差异弹层与进度展示经无头浏览器与真实点击验证；安装后在真实桌面启动，窗口标题为 `skillm · skill 仓库`。
 
 ## 相关文档
@@ -250,7 +251,9 @@ skillManager/
 | [docs/技术方案.md](docs/技术方案.md) | 仓库布局、链接模式、事务与检查点、错误码 |
 | [docs/交互设计.md](docs/交互设计.md) | 界面结构、视觉语言与响应式规则 |
 | [docs/cli.md](docs/cli.md) | 命令行参考与崩溃恢复流程 |
-| [docs/README.md](docs/README.md) | 文档索引 |
+| [docs/README.md](docs/README.md) | 文档索引与**术语表**（同一事物只用一个词） |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | 构建、测试、加命令与加适配器的步骤，代码约定 |
+| [SECURITY.md](SECURITY.md) | 漏洞报告渠道与威胁模型 |
 
 ## 许可证
 

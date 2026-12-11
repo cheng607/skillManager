@@ -119,7 +119,7 @@ var all = []Info{
 	{Usage, "命令或参数不成立：未知命令/flag、缺参数、非法取值", "按提示修正命令后重试", ExitUsage},
 
 	{State, "机器级状态不可用：config.json 损坏、状态目录不可写", "检查 %LOCALAPPDATA%/skillm 权限；或重建 config.json", ExitFailure},
-	{Internal, "未预期的内部错误，通常意味着代码缺陷", "记录 taskId 提 issue；先用 doctor 看状态", ExitFailure},
+	{Internal, "未预期的内部错误（含被兜住的 panic），通常意味着代码缺陷", "记录 taskId 提 issue；栈在 stderr；先用 doctor 看状态", ExitFailure},
 	{Core, "预览壳无法与核心进程通信（启动失败或输出非 JSON）", "重开窗口；用 CLI 复核同一条命令", ExitFailure},
 	{Forbidden, "预览壳拒绝了请求：来源、令牌或方法不合法", "从界面发起，或带本进程令牌调用", ExitFailure},
 	{RepoMissing, "仓库未初始化、已移动或路径失效", "repo init 初始化，或 repo move 迁移", ExitFailure},
