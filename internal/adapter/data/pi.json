@@ -3,7 +3,11 @@
   "name": "Pi",
   "version": 2,
   "detect": {
-    "dirs": ["%USERPROFILE%/.pi/agent/skills"],
+    "dirs": [
+      "%PI_CODING_AGENT_DIR%/skills",
+      "%USERPROFILE%/.pi/agent/skills",
+      "%USERPROFILE%/.pi/skills"
+    ],
     "projectDirs": [".pi/skills"],
     "resolve": "realpath",
     "marker": "SKILL.md"
@@ -42,7 +46,7 @@
   },
   "verified": {
     "adapter": true,
-    "note": "本机存在真实的 ~/.pi/agent/skills（1 个 skill），只读扫描已跑通；链接兼容性与禁用机制未实测。"
+    "note": "本机 $PI_CODING_AGENT_DIR/skills 与 ~/.pi/agent/skills 都是真实目录（分别 2 个、1 个 skill），只读扫描已跑通；链接兼容性与禁用机制未实测。"
   },
   "notes": {
     "evidence": "~/.pi 在本机是按 junction 布局的（见 util/path.go 的注释），所以 detect.resolve 跟随链接。",

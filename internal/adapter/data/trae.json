@@ -1,0 +1,53 @@
+{
+  "id": "trae",
+  "name": "Trae",
+  "version": 2,
+  "detect": {
+    "dirs": ["%USERPROFILE%/.trae/skills", "%USERPROFILE%/.trae-cn/skills"],
+    "projectDirs": [".trae/skills"],
+    "sharedDirs": ["%USERPROFILE%/.agents/skills"],
+    "resolve": "realpath",
+    "marker": "SKILL.md"
+  },
+  "skillsDir": "",
+  "link": {
+    "preferred": "junction",
+    "fallback": ["copy"],
+    "entryKind": "dir",
+    "atomic": true
+  },
+  "skill": {
+    "manifest": "SKILL.md",
+    "frontmatter": {
+      "required": ["name", "description"],
+      "optional": ["allowed-tools", "license", "version"],
+      "nameMustMatchDir": true
+    },
+    "ignore": [".DS_Store", "Thumbs.db"]
+  },
+  "verify": {
+    "readBack": true,
+    "requireParsableFrontmatter": true
+  },
+  "scan": {
+    "maxDepth": 1,
+    "nestedSkill": "resource",
+    "dedupeKey": "path"
+  },
+  "disable": {
+    "mode": "config",
+    "file": "%USERPROFILE%/.trae-cn/skill-config.json",
+    "format": "json",
+    "key": "disabledSkills[] 追加 <skill 名>",
+    "note": "国际版把这行写在 ~/.trae/skill-config.json；两个版本各有自己的文件，本适配器只声明本机存在的那个"
+  },
+  "verified": {
+    "adapter": false,
+    "note": "本机只有 Trae CN：~/.trae-cn/skill-config.json 的 disabledSkills / managedSkills / deletedSkills 已核对，但 skills 目录不存在，链接兼容性未实测。"
+  },
+  "notes": {
+    "builds": "Trae 国际版与 Trae CN 是两个安装，目录分别是 ~/.trae 与 ~/.trae-cn。detect.dirs 两个都列、按顺序取第一个存在的，因此同一台机器装两个时只会认一个——另一个会被现状说成「按顺序读的是 X」。",
+    "builtin": "~/.trae-cn/builtin_skills 是内置 skill，含 _shared 资源目录；它不是个人目录。",
+    "disable": "disabledSkills 是名字列表，不带路径：同名两个 skill 会被一起关掉。这一点与 OpenCode 的「按名去重」是同一个坑。"
+  }
+}

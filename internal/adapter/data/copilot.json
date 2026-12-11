@@ -1,0 +1,50 @@
+{
+  "id": "copilot",
+  "name": "GitHub Copilot",
+  "version": 2,
+  "detect": {
+    "dirs": ["%USERPROFILE%/.copilot/skills"],
+    "projectDirs": [".github/skills", ".agents/skills", ".claude/skills"],
+    "sharedDirs": ["%USERPROFILE%/.agents/skills"],
+    "resolve": "realpath",
+    "marker": "SKILL.md"
+  },
+  "skillsDir": "",
+  "link": {
+    "preferred": "junction",
+    "fallback": ["copy"],
+    "entryKind": "dir",
+    "atomic": true
+  },
+  "skill": {
+    "manifest": "SKILL.md",
+    "frontmatter": {
+      "required": ["name", "description"],
+      "optional": ["allowed-tools", "license", "version"],
+      "nameMustMatchDir": true
+    },
+    "ignore": [".DS_Store", "Thumbs.db"]
+  },
+  "verify": {
+    "readBack": true,
+    "requireParsableFrontmatter": true
+  },
+  "scan": {
+    "maxDepth": 1,
+    "nestedSkill": "resource",
+    "dedupeKey": "path"
+  },
+  "disable": {
+    "mode": "unsupported",
+    "note": "只查到 disabledSkills 这个集合，落盘文件未确认；宁可说「没有」，也不写一个猜出来的路径"
+  },
+  "verified": {
+    "adapter": false,
+    "note": "本机未安装 GitHub Copilot；目录、共享规则与 1.0.36 起不再读 ~/.claude 的结论取自需求矩阵（§7），未实测。"
+  },
+  "notes": {
+    "shared": "读 ~/.agents/skills；项目里读 .agents 与 .claude。",
+    "version": "1.0.36 起不再读 ~/.claude/skills——版本差异会直接改变「谁受影响」，升级后要重新核对这条。",
+    "disable": "disabledSkills 的落盘位置没有公开确认。写成 config 会给出一个可能错误的文件路径，比写 unsupported 更糟。"
+  }
+}

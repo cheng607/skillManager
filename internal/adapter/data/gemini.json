@@ -1,0 +1,53 @@
+{
+  "id": "gemini",
+  "name": "Gemini CLI",
+  "version": 2,
+  "detect": {
+    "dirs": ["%USERPROFILE%/.gemini/skills"],
+    "projectDirs": [".gemini/skills"],
+    "sharedDirs": ["%USERPROFILE%/.agents/skills"],
+    "resolve": "realpath",
+    "marker": "SKILL.md"
+  },
+  "skillsDir": "",
+  "link": {
+    "preferred": "junction",
+    "fallback": ["copy"],
+    "entryKind": "dir",
+    "atomic": true
+  },
+  "skill": {
+    "manifest": "SKILL.md",
+    "frontmatter": {
+      "required": ["name", "description"],
+      "optional": ["allowed-tools", "license", "version"],
+      "nameMustMatchDir": true
+    },
+    "ignore": [".DS_Store", "Thumbs.db"]
+  },
+  "verify": {
+    "readBack": true,
+    "requireParsableFrontmatter": true
+  },
+  "scan": {
+    "maxDepth": 1,
+    "nestedSkill": "resource",
+    "dedupeKey": "path"
+  },
+  "disable": {
+    "mode": "config",
+    "file": "%USERPROFILE%/.gemini/settings.json",
+    "format": "json",
+    "key": "skills.disabled[] 追加 <skill 名>",
+    "note": "与 Trae 一样是名字列表，不带路径"
+  },
+  "verified": {
+    "adapter": false,
+    "note": "本机未安装 Gemini CLI；只扫一层、name+description 必填、skills.disabled 均取自需求矩阵（§7），未实测。"
+  },
+  "notes": {
+    "depth": "只扫一层（矩阵 §7 明确写了这一点），所以 maxDepth=1 不是保守猜测，而是它的真实行为。",
+    "warn": "同名不同路径会告警：这与 OpenCode 的静默按名去重是两种处理方式，用户的感受完全不同。",
+    "shared": "读 ~/.agents/skills。"
+  }
+}

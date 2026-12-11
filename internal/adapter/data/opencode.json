@@ -1,0 +1,56 @@
+{
+  "id": "opencode",
+  "name": "OpenCode",
+  "version": 2,
+  "detect": {
+    "dirs": ["%USERPROFILE%/.config/opencode/skills"],
+    "projectDirs": [".opencode/skills"],
+    "sharedDirs": [
+      "%USERPROFILE%/.claude/skills",
+      "%USERPROFILE%/.agents/skills"
+    ],
+    "resolve": "realpath",
+    "marker": "SKILL.md"
+  },
+  "skillsDir": "",
+  "link": {
+    "preferred": "junction",
+    "fallback": ["copy"],
+    "entryKind": "dir",
+    "atomic": true
+  },
+  "skill": {
+    "manifest": "SKILL.md",
+    "frontmatter": {
+      "required": ["name", "description"],
+      "optional": ["allowed-tools", "license", "version"],
+      "nameMustMatchDir": true
+    },
+    "ignore": [".DS_Store", "Thumbs.db"]
+  },
+  "verify": {
+    "readBack": true,
+    "requireParsableFrontmatter": true
+  },
+  "scan": {
+    "maxDepth": 1,
+    "nestedSkill": "resource",
+    "dedupeKey": "name"
+  },
+  "disable": {
+    "mode": "config",
+    "file": "%USERPROFILE%/.config/opencode/opencode.json",
+    "format": "json",
+    "key": "permission.skill.<skill> = deny",
+    "note": "permission.skill 支持 allow / ask / deny 三档；deny 才是真正的「关掉」"
+  },
+  "verified": {
+    "adapter": false,
+    "note": "本机未安装 OpenCode；目录、按名去重与 permission.skill 取自需求矩阵（§7），未实测。"
+  },
+  "notes": {
+    "dedupe": "按 name 去重，而且是并发解析、最后解析者胜——同名两个 skill 谁赢不确定。因此 dedupeKey=name、同时也是 config 禁用的键：关掉一个名字，可能连带关掉另一个。",
+    "shared": "读 ~/.claude/skills 与 ~/.agents/skills。",
+    "unknown": "链接兼容性未实测：先按 junction 声明，失败要能降级到 copy。"
+  }
+}

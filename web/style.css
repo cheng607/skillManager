@@ -311,6 +311,8 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:none;box-s
 .tbar .cnt b{color:var(--ink);font-weight:590;font-size:12.5px}
 .tbar .right{margin-left:auto;display:flex;align-items:center;gap:9px}
 .seg{display:flex;background:rgba(120,120,128,.12);border-radius:9px;padding:2px;gap:1px}
+/* 十一个适配器时，工具切换条必须能折行；不折行会把中间几个按钮压成两个字宽。 */
+.seg.wrap{flex-wrap:wrap;row-gap:3px}
 .seg button{height:26px;padding:0 11px;border-radius:7px;font-size:12px;color:var(--ink-2);display:flex;align-items:center;gap:5px;transition:.15s var(--ease);font-weight:480}
 .seg button:hover{color:var(--ink)}
 .seg button.on{background:var(--panel);color:var(--ink);font-weight:590;
@@ -379,20 +381,35 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:none;box-s
 .rows.eff .rowhead,.rows.eff .row{grid-template-columns:18px 126px 62px 1.35fr 1.4fr 66px}
 .rows.gaps .rowhead,.rows.gaps .row{grid-template-columns:18px 126px 1.25fr 1.45fr 66px}
 
-/* 矩阵：列数随适配器变化，所以用真实的 table 而不是 grid */
-.mtx{width:100%;border-collapse:separate;border-spacing:0;margin-top:16px;font-size:12.5px;
-  background:var(--panel);border-radius:14px;overflow:hidden;
+/* 矩阵：列数随适配器变化，所以用真实的 table 而不是 grid。
+   十一个适配器之后，列宽必须由内容决定，装不下的部分横向滚动；以前 width:100%
+   + 自动布局会把列压到读不出名字。
+   注意用 width:max-content + min-width:100%，不要反过来写 width:100% +
+   min-width:max-content——Chrome 在表格上会把后者算成离谱的宽度（本机实测
+   11 列时量到 21306px，表头只剩第一列可见，横向滚动条拖不到头）。 */
+.mxwrap{overflow-x:auto;margin-top:16px;border-radius:14px}
+.mtx{width:max-content;min-width:100%;border-collapse:separate;border-spacing:0;margin-top:0;font-size:12.5px;
+  background:var(--panel);border-radius:14px;
   box-shadow:0 0 0 .5px rgba(0,0,0,.06),0 1px 3px rgba(0,0,0,.05)}
-.mtx th,.mtx td{padding:9px 12px;text-align:left;border-bottom:.5px solid var(--line);vertical-align:middle}
+.mtx th,.mtx td{padding:9px 10px;text-align:left;border-bottom:.5px solid var(--line);vertical-align:middle}
 .mtx thead th{background:var(--soft);font-weight:600;white-space:nowrap}
 .mtx tbody tr:last-child td{border-bottom:0}
 .mtx tbody tr:hover td{background:var(--soft)}
+/* 列多到要横向滚动时，skill 这一列钉在左边：滚到第 8 个工具时还能对上是哪一行。
+   border-collapse 必须是 separate，sticky 才生效。 */
+.mtx th:first-child,.mtx td:first-child{position:sticky;left:0;z-index:1;background:var(--panel)}
+.mtx thead th:first-child{background:var(--soft);z-index:2}
+.mtx tbody tr:hover td:first-child{background:var(--soft)}
 .mxcorner{width:1%;white-space:nowrap;color:var(--ink-3);font-weight:400}
-.mxth{max-width:150px;overflow:hidden;text-overflow:ellipsis}
+.mtx th:first-child{box-shadow:1px 0 0 var(--line)}
+.mxth{max-width:132px;overflow:hidden;text-overflow:ellipsis}
 .mth{font-weight:400;font-size:10.5px;color:var(--ink-3);margin-top:2px}
 .mth.ok{color:var(--ok)}
 .mth.plain{color:var(--warn)}
-.mth.off{color:var(--line-2)}
+.mth.off{color:var(--ink-3)}
+/* 未安装的工具仍然占一列（「它没在那里」也是信息），但整列退到背景里，
+   免得十一个适配器时七列灰字把真正的缺口淹没。 */
+.mtx th.mxoff,.mtx td.mxoff{opacity:.55}
 .mxname{white-space:nowrap}
 .mxname .nm{margin-right:8px}
 .mxg{font-size:10px;padding:1px 6px;border-radius:6px;background:var(--soft);color:var(--ink-3);margin-right:6px}

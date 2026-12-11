@@ -1,0 +1,60 @@
+{
+  "id": "codebuddy",
+  "name": "CodeBuddy",
+  "version": 2,
+  "detect": {
+    "dirs": ["%USERPROFILE%/.codebuddy/skills"],
+    "projectDirs": [".codebuddy/skills"],
+    "sharedDirs": [
+      "%USERPROFILE%/.claude/skills",
+      "%USERPROFILE%/.agents/skills",
+      "%USERPROFILE%/.openclaw/skills"
+    ],
+    "resolve": "realpath",
+    "marker": "SKILL.md"
+  },
+  "skillsDir": "",
+  "link": {
+    "preferred": "junction",
+    "fallback": ["copy"],
+    "entryKind": "dir",
+    "atomic": true
+  },
+  "skill": {
+    "manifest": "SKILL.md",
+    "frontmatter": {
+      "required": ["name", "description"],
+      "optional": ["allowed-tools", "license", "version"],
+      "nameMustMatchDir": true
+    },
+    "ignore": [".DS_Store", "Thumbs.db"]
+  },
+  "verify": {
+    "readBack": true,
+    "requireParsableFrontmatter": true
+  },
+  "scan": {
+    "maxDepth": 5,
+    "nestedSkill": "independent",
+    "dedupeKey": "path"
+  },
+  "scope": {
+    "precedence": ["enterprise", "project", "user"]
+  },
+  "disable": {
+    "mode": "config",
+    "file": "%USERPROFILE%/.codebuddy/settings.json",
+    "format": "json",
+    "key": "skillOverrides.<skill> = off",
+    "note": "与 Claude Code 同为 skillOverrides 形态，但落盘文件是 CodeBuddy 自己的 settings.json"
+  },
+  "verified": {
+    "adapter": false,
+    "note": "本机有 ~/.codebuddy（settings.json 里目前只有 hooks），没有 skills 目录，未在真实目录上跑过扫描与链接。嵌套 5 层与 skillOverrides 取自需求矩阵（§7）。"
+  },
+  "notes": {
+    "depth": "CLI 递归 5 层且嵌套 SKILL.md 视为独立 skill（矩阵 §7，未实测）：因此 maxDepth=5、nestedSkill=independent。skillm 只管理顶层，深层条目在视图里点名而不假装能接入。",
+    "shared": "读 ~/.claude、~/.agents 与 IDE 的 ~/.openclaw/skills。给 Claude Code 装的 skill，CodeBuddy 很可能也吃到了。",
+    "project": "项目级目录是 .codebuddy/skills，WorkBuddy 也读它——两个工具在同一个项目里会看同一个目录。"
+  }
+}

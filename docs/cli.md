@@ -148,6 +148,8 @@ skillm skill list --group 文档 --state on --q pdf
 2. **只在工具目录里存在的 skill 也占一行。** 那正是要暴露的重复：同一个名字在仓库里没有、在某个工具里有一份独立副本。
 3. **停用不是缺口。** 把 `disabled` 渲染成 `missing` 会得到一张永远清不完的待办表。
 
+每列的 `verified`（我们的扫描/链接逻辑跑通）与 `toolTested`（真实工具加载过、带日期）是两个独立的字段，界面上不许合并：只有 `toolTested` 非空才能写「已实测」，只有 `verified` 写「未实测」，两个都没有写「未验证」。矩阵最容易犯的错是拿列数当完整度——十一个列头全部「已实测」的样子很好看，但那是在替十一个工具打包票。
+
 ```json
 {"ok":true,"data":{
   "tools":[{"id":"codex","name":"Codex CLI","detected":true,"verified":true,"disableMode":"config"},

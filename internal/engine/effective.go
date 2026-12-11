@@ -343,6 +343,21 @@ func effectiveDirs(a *adapter.Adapter, readers map[string][]string) []EffectiveD
 				d.Note = "按适配器顺序，工具读取的是 " + a.SkillsDir + "；这个目录未扫描"
 			}
 		}
+		// The invisible coupling runs the other way too: a directory this tool
+		// owns may be read by adapters that declare it as shared (Cursor reads
+		// ~/.claude/skills). Only the owner's page can say "changing this also
+		// changes those", so the coupling is reported from both ends.
+		if c.Exists {
+			if others := othersReading(readers, physKey(c.Resolved), a.ID); len(others) > 0 {
+				d.Readers = others
+				note := "这个目录也被 " + strings.Join(others, "、") + " 读：往这里投放会连带影响它们"
+				if d.Note != "" {
+					d.Note += "；" + note
+				} else {
+					d.Note = note
+				}
+			}
+		}
 		add(d)
 	}
 	for _, c := range a.SharedCandidates() {

@@ -214,9 +214,12 @@ function renderSide(){
     </div></div>
     <div class="h5">接入的工具<span><button data-page="tools">管理</button></span></div>
     <div class="nav">
-      ${TOOLS.map(t=>`<button class="navitem" data-page="tools">
-        <span class="dot" style="background:${t.linked?'var(--accent-line)':(t.status==='detected'?'var(--warn)':'var(--line-2)')}"></span>
-        <span>${t.name}</span><span class="st">${t.linked?'已接入':(t.status==='detected'?'可用':(t.status==='unsupported'?'配置无效':'未找到目录'))}</span></button>`).join('')}
+      ${TOOLS.filter(t=>t.linked||t.status==='detected').map(t=>`<button class="navitem" data-page="tools">
+        <span class="dot" style="background:${t.linked?'var(--accent-line)':'var(--warn)'}"></span>
+        <span>${t.name}</span><span class="st">${t.linked?'已接入':'可用'}</span></button>`).join('')}
+      ${TOOLS.some(t=>!t.linked&&t.status!=='detected')?`<button class="navitem" data-page="tools" title="适配器已在，但本机没有它们的技能目录">
+        <span class="dot" style="background:var(--line-2)"></span>
+        <span>其余 ${TOOLS.filter(t=>!t.linked&&t.status!=='detected').length} 个工具</span><span class="st">未找到目录</span></button>`:''}
       <button class="navitem ${state.page==='effective'?'on':''}" data-page="effective" title="工具此刻真正会加载什么，以及没加载的原因">
         <svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M1.8 8S4.2 3.8 8 3.8 14.2 8 14.2 8 11.8 12.2 8 12.2 1.8 8 1.8 8z"/><circle cx="8" cy="8" r="1.7"/></svg>
         <span>生效视图</span><span class="st">${(state.eff?.summary?.effective)||0} 生效</span></button>
@@ -522,12 +525,18 @@ function viewEffective(){
   const notice=eff.repoReady?'':`<div class="notice"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="8" cy="8" r="6"/><path d="M8 4.8v3.6M8 11h.01"/></svg>
     <span>${esc(eff.notice||'仓库不可用')}</span><span class="r"><button class="btn sm" data-act="initrepo">初始化仓库</button></span></div>`;
   if(!list.length)return head+notice+`<div class="empty">还没有任何适配器。到「接入工具」添加一个。</div>`;
-  const tabs=list.length>1?`<div class="seg" style="margin-bottom:14px">${list.map(x=>
+  const detected=list.filter(x=>x.status==='detected'), rest=list.filter(x=>x.status!=='detected');
+  // 未安装的工具加载不了任何东西。十一个适配器之后，逐个占一个 tab 会把真正在用的
+  // 三个挤到后面，所以只给「探测到目录」的工具留 tab，其余用一行名字带过——
+  // 点名字仍能翻到它的说明页，信息不丢，只是不占主位。
+  const tabList=detected.length?detected:list;
+  const tabs=tabList.length>1?`<div class="seg${tabList.length>6?' wrap':''}" style="margin-bottom:14px">${tabList.map(x=>
     `<button class="${t&&x.tool===t.tool?'on':''}" data-efftool="${esc(x.tool)}">${esc(x.name||x.tool)}${x.status==='detected'?` · ${x.counts.effective}`:''}</button>`).join('')}</div>`:'';
-
-  if(!t)return head+notice+tabs;
+  const restLine=rest.length&&detected.length?`<div class="ti" style="margin:-4px 0 14px">另有 ${rest.length} 个适配器已声明、但本机没有技能目录：${rest.map(x=>
+    `<button class="lnk" data-efftool="${esc(x.tool)}">${esc(x.name||x.tool)}</button>`).join('、')}</div>`:'';
+  if(!t)return head+notice+tabs+restLine;
   if(t.status!=='detected'){
-    return head+notice+tabs+`<div class="card flat" style="padding:18px">
+    return head+notice+tabs+restLine+`<div class="card flat" style="padding:18px">
       <div class="kv2"><span>${esc(t.name||t.tool)}</span><span>${t.status==='unsupported'?'配置无效':'未找到技能目录'}</span></div>
       ${(t.dirs||[]).map(d=>`<div class="cand"><span class="mono">${esc(d.dir)}</span><span class="mini">${d.exists?'目录存在':'目录不存在'}${d.error?' · '+esc(d.error):''}</span></div>`).join('')}
       ${t.error?`<div class="ti" style="margin-top:8px">${esc(t.error)}</div>`:''}
@@ -585,7 +594,7 @@ function viewEffective(){
     <span class="ti">${esc(g.hint||'')}</span>
     <span><button class="btn sm" data-act="bindgap" data-skill="${esc(g.skill)}" data-tool="${esc(t.tool)}">接入</button></span></div>`).join('');
 
-  return head+notice+tabs+dirLine+factsLine+stats+deferred+
+  return head+notice+tabs+restLine+dirLine+factsLine+stats+deferred+
     `<div class="h5" style="margin-top:20px">工具目录里有什么<span style="font-weight:400;color:var(--ink-3)">　会加载的、读不到的、以及不属于仓库的</span></div>`+
     (rows?`<div class="rows eff"><div class="rowhead"><span></span><span>skill</span><span>状态</span><span>依据</span><span>说明</span><span></span></div>${rows}</div>`
       :`<div class="empty">这个目录里还没有 skill。用下面的「接入」把仓库里的接进来。</div>`)+
@@ -617,10 +626,22 @@ function viewMatrix(){
   if(!tools.length)return head+notice+`<div class="empty">还没有任何适配器。到「接入工具」添加一个。</div>`;
   if(!rows.length)return head+notice+`<div class="empty">矩阵还是空的。仓库里放一个 skill，或让工具目录里有内容，再回来看。</div>`;
 
-  const headCells=tools.map(t=>`<th>
-      <div class="mxth">${esc(t.name||t.id)}</div>
-      <div class="mth ${t.detected?(t.verified?'ok':'plain'):'off'}">${t.detected?(t.verified?'已实测':'未实测'):'未安装'}</div>
-    </th>`).join('');
+  // 表头那行小字只回答「这个工具的接入验证到哪一步」：
+  // verified 是「我们的扫描逻辑跑通过」，toolTested 才是「真实工具真的加载了」。
+  // 两者混成一个「已实测」就是在替工具打包票，所以分成三档，title 里说明白。
+  const mthOf=t=>{
+    if(!t.detected)return {cls:'off',txt:'未安装',tip:'这台机器上没探测到这个工具'};
+    if(t.toolTested)return {cls:'ok',txt:'已实测',tip:`${t.toolTested} 实测加载通过`};
+    if(t.verified)return {cls:'plain',txt:'未实测',tip:'扫描与投影逻辑已验证，真实工具是否加载没有实测过'};
+    return {cls:'plain',txt:'未验证',tip:'适配器未经验证，接入时会给出提示'};
+  };
+  const headCells=tools.map(t=>{
+    const m=mthOf(t);
+    return `<th class="${t.detected?'':'mxoff'}">
+      <div class="mxth" title="${esc(t.name||t.id)}">${esc(t.name||t.id)}</div>
+      <div class="mth ${m.cls}" title="${esc(m.tip)}">${m.txt}</div>
+    </th>`;
+  }).join('');
   const body=rows.map(r=>{
     const cells=tools.map((t,i)=>{
       const st=r.cells[i]||'unknown', meta=MX_CELL[st]||MX_CELL.unknown;
@@ -628,7 +649,7 @@ function viewMatrix(){
       // 未接入且仓库里启用着：这一格是可以直接动手的
       const act=(st==='missing'&&r.enabled&&t.detected)
         ?`<button class="mxact" data-act="bindcell" data-skill="${esc(r.skill)}" data-tool="${esc(t.id)}">接入</button>`:'';
-      return `<td class="mxcell"><span class="mxdot" style="background:${meta.color}"></span><span class="mxl" title="${esc(note||meta.label)}">${meta.label}</span>${act}</td>`;
+      return `<td class="mxcell${t.detected?'':' mxoff'}"><span class="mxdot" style="background:${meta.color}"></span><span class="mxl" title="${esc(note||meta.label)}">${meta.label}</span>${act}</td>`;
     }).join('');
     const flags=[];
     if(r.group)flags.push(`<span class="mxg">${esc(r.group)}</span>`);
@@ -641,7 +662,7 @@ function viewMatrix(){
     `<span class="mxlg"><span class="mxdot" style="background:${MX_CELL[k].color}"></span>${MX_CELL[k].label}</span>`).join('');
 
   return head+notice+
-    `<table class="mtx"><thead><tr><th class="mxcorner">skill</th>${headCells}</tr></thead><tbody>${body}</tbody></table>`+
+    `<div class="mxwrap"><table class="mtx"><thead><tr><th class="mxcorner">skill</th>${headCells}</tr></thead><tbody>${body}</tbody></table></div>`+
     `<div class="mxlegend">${legend}<span class="mxlg nar">未安装的工具仍占一列：这个 skill 没在那里，也是一条信息</span></div>`;
 }
 

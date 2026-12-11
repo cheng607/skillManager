@@ -148,3 +148,47 @@ func TestValidateVerifiedToolIsADate(t *testing.T) {
 		t.Fatal("a free-form 'tested' claim must be rejected")
 	}
 }
+
+// Every built-in adapter is a shipped contract: if one of them stops parsing,
+// `tool list` silently loses a column everywhere. Eleven files are written by
+// hand from a matrix, so this is the cheapest place to catch a typo.
+func TestBuiltinAdaptersAreValid(t *testing.T) {
+	// Isolate LOCALAPPDATA: a custom adapter installed on the developer's machine
+	// shadows the built-in of the same id, so without this the test would check
+	// whatever override happens to be lying around instead of what ships.
+	prepare(t)
+	ids := All()
+	if len(ids) < 11 {
+		t.Fatalf("built-in adapters = %d, want at least 11", len(ids))
+	}
+	for _, id := range ids {
+		a, err := Load(id)
+		if err != nil {
+			t.Errorf("%s: %v", id, err)
+			continue
+		}
+		if a.Name == "" || a.Name == a.ID {
+			t.Errorf("%s: name is empty or an id", id)
+		}
+		// A built-in must never carry a machine path: the same JSON ships to
+		// every user, and a D:/... left in it would point at one dev's disk.
+		for _, d := range a.Detect.Dirs {
+			if !strings.HasPrefix(d, "%") {
+				t.Errorf("%s: detect.dirs %q must start with a %%VAR%% template", id, d)
+			}
+		}
+		for _, d := range a.Detect.SharedDirs {
+			if !strings.HasPrefix(d, "%") {
+				t.Errorf("%s: detect.sharedDirs %q must start with a %%VAR%% template", id, d)
+			}
+		}
+		for _, d := range a.Detect.ProjectDirs {
+			if !validProjectDir(d) {
+				t.Errorf("%s: projectDirs %q escapes the project root", id, d)
+			}
+		}
+		if a.Verified.Note == "" {
+			t.Errorf("%s: verified.note is empty; say what was and was not tested", id)
+		}
+	}
+}

@@ -1,0 +1,54 @@
+{
+  "id": "cursor",
+  "name": "Cursor",
+  "version": 2,
+  "detect": {
+    "dirs": ["%USERPROFILE%/.cursor/skills"],
+    "projectDirs": [".cursor/skills"],
+    "sharedDirs": [
+      "%USERPROFILE%/.agents/skills",
+      "%USERPROFILE%/.claude/skills",
+      "%USERPROFILE%/.codex/skills"
+    ],
+    "resolve": "realpath",
+    "marker": "SKILL.md"
+  },
+  "skillsDir": "",
+  "link": {
+    "preferred": "junction",
+    "fallback": ["copy"],
+    "entryKind": "dir",
+    "atomic": true
+  },
+  "skill": {
+    "manifest": "SKILL.md",
+    "frontmatter": {
+      "required": ["name", "description"],
+      "optional": ["allowed-tools", "license", "version"],
+      "nameMustMatchDir": true
+    },
+    "ignore": [".DS_Store", "Thumbs.db"]
+  },
+  "verify": {
+    "readBack": true,
+    "requireParsableFrontmatter": true
+  },
+  "scan": {
+    "maxDepth": 1,
+    "nestedSkill": "resource",
+    "dedupeKey": "path"
+  },
+  "disable": {
+    "mode": "unsupported",
+    "note": "没有查到 Cursor 的单点禁用开关；停用只能移除该工具的投影"
+  },
+  "verified": {
+    "adapter": false,
+    "note": "本机有 ~/.cursor（含内置 skills-cursor），个人 skills 目录不存在，未在真实目录上跑过扫描与链接。目录与规则取自需求矩阵（§7）。"
+  },
+  "notes": {
+    "builtin": "~/.cursor/skills-cursor 是 Cursor 自带 skill 的目录，里面有 .cursor-managed-skills-manifest.json / .sync-manifest.json。它不是个人目录：不要往里投放，也不要把它算成「用户自己的 skill」。",
+    "shared": "读 ~/.agents、~/.claude、~/.codex 的 skills，以及项目里的同名目录。往其中任何一个投放内容，Cursor 都会连带吃到——这正是「给一个工具装，另一个也变了」的来源。",
+    "unknown": "单点禁用与链接兼容性都没有公开结论，因此 disable.mode=unsupported、maxDepth 取最保守的 1：宁可少报深层条目，也不把资源目录当成 skill。"
+  }
+}

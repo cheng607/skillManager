@@ -28,7 +28,7 @@
 
 SkillM 把这些副本收敛成一个仓库。工具的 skill 目录里只放指向仓库的目录链接，内容永远只有一份；每次写入都先预演、再执行，最后回读校验，写坏了还能退回检查点。
 
-工具是数据，不是代码：内置 WorkBuddy、Codex CLI、Claude Code、Pi 四份适配器，新增工具只是放一份 JSON。每个适配器都要交代自己读哪些目录、读多深、谁压谁、怎么停用、有没有实测过——这些不是文档里的一句话，而是 `skillm effective` 与 `skillm matrix` 的依据。
+工具是数据，不是代码：内置十一份适配器（WorkBuddy、Codex CLI、Claude Code、Pi、Cursor、Trae、CodeBuddy、OpenCode、Gemini CLI、Cline、Copilot），新增工具只是放一份 JSON。每个适配器都要交代自己读哪些目录、读多深、谁压谁、怎么停用、有没有实测过——这些不是文档里的一句话，而是 `skillm effective` 与 `skillm matrix` 的依据。
 
 链接是否被跟随，按工具分别实测：WorkBuddy 会扫描子项 junction 并从链接路径加载；其余工具的声明来自各自的规则与实测记录，适配器里用 `verified` 标明「扫描已验证」与「加载已验证」是两件事，界面不会把前者说成后者。
 
@@ -254,7 +254,8 @@ skillManager/
 
 ## 已知限制
 
-- 内置适配器四个：WorkBuddy、Codex CLI、Claude Code、Pi。其余工具（Cursor、Trae、CodeBuddy、OpenCode、Gemini CLI、Cline、Copilot）按需求文档 §7 的矩阵逐项补齐；新增工具是实现一份适配器 JSON，不用改代码。
+- 内置适配器十一份：WorkBuddy、Codex CLI、Claude Code、Pi、Cursor、Trae、CodeBuddy、OpenCode、Gemini CLI、Cline、GitHub Copilot。新增工具是实现一份适配器 JSON（`internal/adapter/data/*.json`），不用改代码。
+- 十一份里只有三份（Codex、Pi、WorkBuddy）达到 `verified.adapter`——我们的扫描/链接逻辑在本机这些目录上跑通过；其余八份按官方文档写成声明，未在实机目录上验证过，接入时会带 `W_ADAPTER_UNVERIFIED`。
 - 适配器分两级可信度：`verified.adapter`（我们的扫描/链接逻辑在该目录上跑通）与 `verified.tool`（真实工具确实加载了它）。只有 WorkBuddy 达到第二级；其余在界面上标「未实测」，接入时会带一条 `W_ADAPTER_UNVERIFIED` 警告——**已链接不等于已生效**。
 - 部署模式：目前只会建链接（junction）。`copy` 已在 schema 里声明，但执行器尚未实现，`sync` 命令也未上线；要求 copy 的适配器接入时会直接报错，而不是悄悄改成链接。
 - 项目级目录（`.claude/skills`、`.codex/skills` 等）已在适配器里声明，本版本不扫描、不接入；生效视图会把这些目录列为「本版本未落实」。
@@ -270,7 +271,7 @@ skillManager/
 - WorkBuddy 的技能列表能识别 junction skill 并正常调用；断开后消失，恢复后重新出现。
 - 批量接入与断开、跨盘 `repo move` 及回迁、跨盘 `skill remove` 与恢复均已实测通过。
 - `skillm effective` 在真实的 WorkBuddy 目录上跑通：目录里一条指向别处的链接被判定为外部条目而非「生效」，未初始化仓库时仍返回完整视图与说明。
-- `skillm matrix` 与本机真实存在的四个工具目录联调通过：Codex（3 个 skill）、Pi（1 个）、WorkBuddy（1 个链接）、Claude Code（未安装，仍占一列）。扫描未越权写入任何工具目录。
+- `skillm matrix` 与本机真实目录联调通过：十一列里三列探测到——Codex（3 个 skill）、Pi（1 个）、WorkBuddy（1 个链接）；另外八列未安装但仍占列，看着是空，本身就是结论。扫描未越权写入任何工具目录。
 - 适配器 schema 的七个新字段各有拒绝测试（`projectDirs` 越界、`maxDepth` 越限、未知作用域、`disable.mode=config` 缺目标、`verified.tool` 不是日期）；`matrix` 有三条单测（生效/未接入/停用三种格）。
 - `go vet`、`gofmt`、`go test ./...` 全绿；端到端契约 194/194，修复回归 12/12。同样的检查在 CI（`.github/workflows/ci.yml`，windows-latest）上随每次推送执行。
 - 界面侧的四屏布局、批量选择、深色模式、差异弹层与进度展示经无头浏览器与真实点击验证；安装后在真实桌面启动，窗口标题为 `skillm · skill 仓库`。

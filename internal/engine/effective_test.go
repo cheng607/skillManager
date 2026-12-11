@@ -261,3 +261,57 @@ func TestEffectiveSkipsToolNotDetected(t *testing.T) {
 		t.Fatalf("dirs should still show the candidate: %+v", tool.Dirs)
 	}
 }
+
+// 共享目录的连带影响要能从两端看见。只看 borrower 那一页，用户知道「我给 Cursor
+// 装的东西 Claude 也读」；只看 owner 那一页，用户不知道「我改 Claude 的目录，Cursor
+// 跟着变」。后者才是改错东西时最容易踩的那一半，所以只声明了 sharedDirs 的一方
+// 必须出现在目录所有者的视图里。
+func TestEffectiveReportsWhoElseReadsAnOwnedDir(t *testing.T) {
+	e, _ := testEngine(t)
+	ownerDir := t.TempDir()
+	borrowerDir := t.TempDir()
+
+	writeFile(t, filepath.Join(filepath.FromSlash(mustUserDir(t)), "owner.json"), fmt.Sprintf(`{
+  "id": "owner", "name": "Owner", "version": 2,
+  "detect": {"dirs": [%q]},
+  "link": {"preferred": "junction"},
+  "disable": {"mode": "unlink"}
+}`, filepath.ToSlash(ownerDir)))
+	writeFile(t, filepath.Join(filepath.FromSlash(mustUserDir(t)), "borrower.json"), fmt.Sprintf(`{
+  "id": "borrower", "name": "Borrower", "version": 2,
+  "detect": {"dirs": [%q], "sharedDirs": [%q]},
+  "link": {"preferred": "junction"},
+  "disable": {"mode": "unlink"}
+}`, filepath.ToSlash(borrowerDir), filepath.ToSlash(ownerDir)))
+
+	out, err := e.Effective("owner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner := onlyTool(t, out, "owner")
+	var found bool
+	for _, d := range owner.Dirs {
+		if d.Role != "global" || !util.SameDir(d.Resolved, ownerDir) {
+			continue
+		}
+		found = true
+		if len(d.Readers) != 1 || d.Readers[0] != "borrower" {
+			t.Fatalf("readers = %v, want [borrower]", d.Readers)
+		}
+		if !strings.Contains(d.Note, "连带影响") {
+			t.Fatalf("note = %q, want it to name the consequence", d.Note)
+		}
+	}
+	if !found {
+		t.Fatalf("owner's own directory is missing from dirs: %+v", owner.Dirs)
+	}
+}
+
+func mustUserDir(t *testing.T) string {
+	t.Helper()
+	dir, err := adapter.UserDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}

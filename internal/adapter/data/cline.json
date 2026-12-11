@@ -1,0 +1,49 @@
+{
+  "id": "cline",
+  "name": "Cline",
+  "version": 2,
+  "detect": {
+    "dirs": ["%USERPROFILE%/.cline/skills"],
+    "projectDirs": [".cline/skills", ".clinerules/skills", ".claude/skills"],
+    "sharedDirs": ["%USERPROFILE%/.agents/skills"],
+    "resolve": "realpath",
+    "marker": "SKILL.md"
+  },
+  "skillsDir": "",
+  "link": {
+    "preferred": "junction",
+    "fallback": ["copy"],
+    "entryKind": "dir",
+    "atomic": true
+  },
+  "skill": {
+    "manifest": "SKILL.md",
+    "frontmatter": {
+      "required": ["name", "description"],
+      "optional": ["allowed-tools", "license", "version"],
+      "nameMustMatchDir": true
+    },
+    "ignore": [".DS_Store", "Thumbs.db"]
+  },
+  "verify": {
+    "readBack": true,
+    "requireParsableFrontmatter": true
+  },
+  "scan": {
+    "maxDepth": 1,
+    "nestedSkill": "resource",
+    "dedupeKey": "path"
+  },
+  "disable": {
+    "mode": "unsupported",
+    "note": "没有查到 Cline 的单点禁用开关；停用只能移除该工具的投影"
+  },
+  "verified": {
+    "adapter": false,
+    "note": "本机有 ~/.cline（data/settings 下只有 MCP 与全局设置），没有 skills 目录，未实测。目录与共享规则取自需求矩阵（§7）。"
+  },
+  "notes": {
+    "shared": "~/.agents 优先，项目里还会读 .claude/skills。项目目录因此列了三个：自己的两个加上 .claude。",
+    "unknown": "单点禁用与链接兼容性未查到结论，按最保守取值声明。"
+  }
+}
