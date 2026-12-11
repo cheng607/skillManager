@@ -325,6 +325,19 @@ notLoaded 回答另一半问题：仓库里启用着、但这个工具读不到�
 		run: effective,
 	},
 	{
+		path: []string{"matrix"},
+		syn:  "skillm matrix",
+		text: `把生效视图折成一张 skill × 工具的表：行是 skill，列是适配器，格是它在这个工具里的
+状态（生效、读不到、外部、未接入、停用、未知）。
+
+这不是第二次扫描：数据全部来自 effective，两个视图不会互相打架。仓库里没有、只在某个
+工具目录里存在的 skill 也会占一行——那正是要暴露的重复。未探测到的工具仍然占一列，
+因为「这个 skill 没在那个工具里」本身就是答案。
+
+只读，不要求仓库已初始化。`,
+		run: matrix,
+	},
+	{
 		path: []string{"verify"},
 		syn:  "skillm verify [--tool <tool>]",
 		text: `逐条核对账本：链接是否存在、指向是否正确、内容指纹是否一致。只读，不要求仓库已初始化；

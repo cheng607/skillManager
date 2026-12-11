@@ -1,0 +1,51 @@
+{
+  "id": "pi",
+  "name": "Pi",
+  "version": 2,
+  "detect": {
+    "dirs": ["%USERPROFILE%/.pi/agent/skills"],
+    "projectDirs": [".pi/skills"],
+    "resolve": "realpath",
+    "marker": "SKILL.md"
+  },
+  "skillsDir": "",
+  "link": {
+    "preferred": "junction",
+    "fallback": ["copy"],
+    "entryKind": "dir",
+    "atomic": true
+  },
+  "skill": {
+    "manifest": "SKILL.md",
+    "frontmatter": {
+      "required": ["name", "description"],
+      "optional": ["allowed-tools", "license", "version"],
+      "nameMustMatchDir": true
+    },
+    "ignore": [".DS_Store", "Thumbs.db"]
+  },
+  "verify": {
+    "readBack": true,
+    "requireParsableFrontmatter": true
+  },
+  "scan": {
+    "maxDepth": 1,
+    "nestedSkill": "resource",
+    "dedupeKey": "path"
+  },
+  "scope": {
+    "precedence": ["enterprise", "project", "user"]
+  },
+  "disable": {
+    "mode": "unsupported",
+    "note": "没有查到单点禁用机制；停用只能移除该工具的投影"
+  },
+  "verified": {
+    "adapter": true,
+    "note": "本机存在真实的 ~/.pi/agent/skills（1 个 skill），只读扫描已跑通；链接兼容性与禁用机制未实测。"
+  },
+  "notes": {
+    "evidence": "~/.pi 在本机是按 junction 布局的（见 util/path.go 的注释），所以 detect.resolve 跟随链接。",
+    "unknown": "规则未实测：maxDepth 与链接兼容性都按最小值保守取值，接入前应以真实目录验证。"
+  }
+}

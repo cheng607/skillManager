@@ -198,6 +198,18 @@ type ToolRow struct {
 	SkillsDir   string              `json:"skillsDir,omitempty"`
 	InUse       *bool               `json:"inUse,omitempty"`
 	Rescan      *bool               `json:"rescan,omitempty"`
+	// Declared shape of the adapter: the parts a user needs in order to trust
+	// (or doubt) what the tool table claims about a tool.
+	Modes              []string          `json:"modes,omitempty"`
+	Precedence         []string          `json:"precedence,omitempty"`
+	MaxDepth           int               `json:"maxDepth,omitempty"`
+	DedupeKey          string            `json:"dedupeKey,omitempty"`
+	ManifestMustBeReal bool              `json:"manifestMustBeReal,omitempty"`
+	ProjectDirs        []string          `json:"projectDirs,omitempty"`
+	SharedDirs         []string          `json:"sharedDirs,omitempty"`
+	Verified           *adapter.Verified `json:"verified,omitempty"`
+	DisableMode        string            `json:"disableMode,omitempty"`
+	DisableNote        string            `json:"disableNote,omitempty"`
 }
 
 // HiddenToolRow is one retired built-in adapter in `tool list`.
@@ -358,12 +370,15 @@ type VerifyOut struct {
 // with Note saying it was not scanned, because the adapter has no precedence
 // model to say which one the tool would win with.
 type EffectiveDir struct {
-	Dir      string `json:"dir"`
-	Resolved string `json:"resolved,omitempty"`
-	Exists   bool   `json:"exists"`
-	Active   bool   `json:"active"`
-	Note     string `json:"note,omitempty"`
-	Error    string `json:"error,omitempty"`
+	Dir      string   `json:"dir"`
+	Resolved string   `json:"resolved,omitempty"`
+	Exists   bool     `json:"exists"`
+	Active   bool     `json:"active"`
+	Role     string   `json:"role,omitempty"`    // global | project | shared
+	Readers  []string `json:"readers,omitempty"` // other tools that read this directory too
+	Pending  bool     `json:"pending,omitempty"` // declared, but this version does not evaluate it
+	Note     string   `json:"note,omitempty"`
+	Error    string   `json:"error,omitempty"`
 }
 
 // EffectiveEntry is one directory inside the tool's skills dir, classified by
@@ -378,8 +393,9 @@ type EffectiveEntry struct {
 	Path    string `json:"path"`
 	Dir     string `json:"dir"`
 	Status  string `json:"status"`
-	Kind    string `json:"kind"` // link | link-external | dir
+	Kind    string `json:"kind"` // link | link-external | dir | nested-dir
 	Target  string `json:"target,omitempty"`
+	Depth   int    `json:"depth,omitempty"`
 	Managed bool   `json:"managed"`
 	Reason  string `json:"reason,omitempty"`
 	Warn    string `json:"warn,omitempty"`
@@ -414,6 +430,22 @@ type EffectiveTool struct {
 	Entries   []EffectiveEntry `json:"entries"`
 	NotLoaded []EffectiveGap   `json:"notLoaded"`
 	Error     string           `json:"error,omitempty"`
+	// Adapter facts the page states instead of implying: how the tool walks its
+	// directory, which scope wins, whether a real install was ever measured, and
+	// what the tool's own switch would be.
+	MaxDepth    int              `json:"maxDepth"`
+	NestedSkill string           `json:"nestedSkill,omitempty"`
+	DedupeKey   string           `json:"dedupeKey,omitempty"`
+	Modes       []string         `json:"modes,omitempty"`
+	Precedence  []string         `json:"precedence,omitempty"`
+	ProjectDirs []string         `json:"projectDirs,omitempty"`
+	SharedDirs  []string         `json:"sharedDirs,omitempty"`
+	Verified    adapter.Verified `json:"verified"`
+	DisableMode string           `json:"disableMode,omitempty"`
+	DisableNote string           `json:"disableNote,omitempty"`
+	// Deferred explains what this adapter declares but this version does not
+	// scan or write. Empty means nothing was deferred.
+	Deferred []string `json:"deferred,omitempty"`
 }
 
 // EffectiveOut is the answer to `effective`.

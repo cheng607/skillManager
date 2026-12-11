@@ -1,0 +1,60 @@
+{
+  "id": "codex",
+  "name": "Codex CLI",
+  "version": 2,
+  "detect": {
+    "dirs": [
+      "%CODEX_HOME%/skills",
+      "%USERPROFILE%/.codex/skills"
+    ],
+    "projectDirs": [".codex/skills", ".agents/skills"],
+    "sharedDirs": ["%USERPROFILE%/.agents/skills"],
+    "resolve": "realpath",
+    "marker": "SKILL.md"
+  },
+  "skillsDir": "",
+  "link": {
+    "preferred": "junction",
+    "fallback": ["copy"],
+    "entryKind": "dir",
+    "manifestMustBeReal": true,
+    "atomic": true
+  },
+  "skill": {
+    "manifest": "SKILL.md",
+    "frontmatter": {
+      "required": ["name", "description"],
+      "optional": ["allowed-tools", "license", "version"],
+      "nameMustMatchDir": true
+    },
+    "ignore": [".DS_Store", "Thumbs.db", "openai.yaml"]
+  },
+  "verify": {
+    "readBack": true,
+    "requireParsableFrontmatter": true
+  },
+  "scan": {
+    "maxDepth": 6,
+    "nestedSkill": "independent",
+    "dedupeKey": "path"
+  },
+  "scope": {
+    "precedence": ["enterprise", "project", "user"]
+  },
+  "disable": {
+    "mode": "config",
+    "file": "%CODEX_HOME%/config.toml",
+    "format": "toml",
+    "key": "[[skills.config]] path = \"<skill path>\" enabled = false",
+    "note": "仅全局生效；项目级 skill 没有单点开关"
+  },
+  "verified": {
+    "adapter": true,
+    "note": "本机存在真实的 $CODEX_HOME/skills（3 个 skill），只读扫描已跑通；junction 结果能否被 Codex 加载未实测，界面不把它说成「已生效」。"
+  },
+  "notes": {
+    "manifest": "跟随目录链接，但会跳过 symlink 形式的 SKILL.md——所以 link.manifestMustBeReal，接入前要检查仓库里的 SKILL.md 是不是链接本身。",
+    "depth": "递归最深 6 层，且嵌套的 SKILL.md 会被当成独立 skill，因此 nestedSkill=independent、maxDepth=6；skillm 只管顶层，深层条目要在视图里点名而不是假装能接入。",
+    "shared": "会读 ~/.agents/skills。往那里投放内容会连带影响 Cursor、Trae、Copilot 等同样读它的工具。"
+  }
+}

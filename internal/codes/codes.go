@@ -101,6 +101,12 @@ const (
 	WSyncFolder      Code = "W_SYNC_FOLDER"
 	WDiskUnknown     Code = "W_DISK_UNKNOWN"
 	WRecoveryPending Code = "W_RECOVERY_PENDING"
+	// Adapter trust: shipped adapters may be written from a vendor's docs rather
+	// than a real install, and a tool that skips a symlinked manifest loads
+	// nothing while every check says the link is fine. Both are warnings, not
+	// failures: the write is legal, the outcome is not guaranteed.
+	WAdapterUnverified Code = "W_ADAPTER_UNVERIFIED"
+	WManifestIsLink    Code = "W_MANIFEST_IS_LINK"
 )
 
 // Info is one row of the registry. Desc says when a user sees the code; Fix is
@@ -173,6 +179,8 @@ var all = []Info{
 	{WSyncFolder, "目标盘看起来是同步目录，junction 可能不可靠", "换非同步目录", ExitOK},
 	{WDiskUnknown, "无法读取目标盘剩余空间", "手工确认空间是否足够", ExitOK},
 	{WRecoveryPending, "有未完成的写事务，apply 会被阻断", "recover status", ExitOK},
+	{WAdapterUnverified, "内置适配器的规则未经真实安装验证（verified.adapter=false）", "接入后确认工具真的加载了它；不要把「已链接」当成「已生效」", ExitOK},
+	{WManifestIsLink, "目标工具会跳过 symlink 形式的 manifest，而该 skill 的 manifest 本身就是链接", "把 SKILL.md 换成真实文件，或改用 copy 部署", ExitOK},
 }
 
 var index = func() map[Code]Info {

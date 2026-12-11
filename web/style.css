@@ -379,6 +379,39 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:none;box-s
 .rows.eff .rowhead,.rows.eff .row{grid-template-columns:18px 126px 62px 1.35fr 1.4fr 66px}
 .rows.gaps .rowhead,.rows.gaps .row{grid-template-columns:18px 126px 1.25fr 1.45fr 66px}
 
+/* 矩阵：列数随适配器变化，所以用真实的 table 而不是 grid */
+.mtx{width:100%;border-collapse:separate;border-spacing:0;margin-top:16px;font-size:12.5px;
+  background:var(--panel);border-radius:14px;overflow:hidden;
+  box-shadow:0 0 0 .5px rgba(0,0,0,.06),0 1px 3px rgba(0,0,0,.05)}
+.mtx th,.mtx td{padding:9px 12px;text-align:left;border-bottom:.5px solid var(--line);vertical-align:middle}
+.mtx thead th{background:var(--soft);font-weight:600;white-space:nowrap}
+.mtx tbody tr:last-child td{border-bottom:0}
+.mtx tbody tr:hover td{background:var(--soft)}
+.mxcorner{width:1%;white-space:nowrap;color:var(--ink-3);font-weight:400}
+.mxth{max-width:150px;overflow:hidden;text-overflow:ellipsis}
+.mth{font-weight:400;font-size:10.5px;color:var(--ink-3);margin-top:2px}
+.mth.ok{color:var(--ok)}
+.mth.plain{color:var(--warn)}
+.mth.off{color:var(--line-2)}
+.mxname{white-space:nowrap}
+.mxname .nm{margin-right:8px}
+.mxg{font-size:10px;padding:1px 6px;border-radius:6px;background:var(--soft);color:var(--ink-3);margin-right:6px}
+.mxcell{white-space:nowrap}
+.mxdot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:6px;vertical-align:1px}
+.mxl{color:var(--ink-2)}
+.mxact{margin-left:8px;border:0;background:none;color:var(--accent);font-size:11px;cursor:pointer;padding:0}
+.mxact:hover{text-decoration:underline}
+.mxlegend{display:flex;flex-wrap:wrap;gap:14px;margin-top:12px;font-size:11px;color:var(--ink-3)}
+.mxlg{display:flex;align-items:center;gap:0}
+.mxlg .mxdot{margin-right:5px}
+.mxlg.nar{margin-left:auto}
+
+/* 生效视图的适配器事实条与「未落实」说明 */
+.facts{margin-top:10px;font-size:11px;color:var(--ink-3);line-height:1.7}
+.dnote{margin-top:12px;padding:10px 12px;border-radius:10px;background:var(--warn-soft);
+  border:.5px solid var(--warn-line);font-size:11.5px;color:var(--ink-2);line-height:1.7}
+.dnote b{display:block;color:var(--warn-ink);font-size:11px;margin-bottom:3px}
+
 /* ── 接入表 ── */
 .toolbox{border-radius:14px;background:var(--panel);overflow:hidden;box-shadow:0 0 0 .5px rgba(0,0,0,.06),0 1px 3px rgba(0,0,0,.05)}
 .toolhead{display:grid;grid-template-columns:30px 1fr 1.55fr 76px 160px 118px;gap:12px;padding:0 16px;height:30px;align-items:center;

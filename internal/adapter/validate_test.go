@@ -1,6 +1,7 @@
 package adapter
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -67,5 +68,83 @@ func TestCheckFrontmatterNameMatch(t *testing.T) {
 	}}
 	if err := a.CheckFrontmatter(dir, "demo"); err == nil || !strings.Contains(err.Error(), "must match directory") {
 		t.Fatalf("expected name-match error, got %v", err)
+	}
+}
+
+// The v2 fields exist so an adapter can describe tools that do not fit "one
+// global skills dir". Each one gets a rejection test because a schema that
+// accepts anything describes nothing.
+func TestValidateLinkModes(t *testing.T) {
+	base := `{"id":"m","detect":{"dirs":["C:/Users/x/.tool/skills"]},%s}`
+	if _, err := Parse([]byte(fmt.Sprintf(base, `"link":{"preferred":"copy"}`))); err != nil {
+		t.Fatalf("copy must be accepted as a declared mode: %v", err)
+	}
+	if _, err := Parse([]byte(fmt.Sprintf(base, `"link":{"preferred":"hardlink"}`))); err == nil {
+		t.Fatal("unknown link mode must be rejected")
+	}
+}
+
+func TestValidateProjectDirsStayInsideRoot(t *testing.T) {
+	base := `{"id":"p","detect":{"dirs":["C:/Users/x/.tool/skills"],"projectDirs":["%s"]}}`
+	for _, bad := range []string{"../escape", "/abs/path", "C:/abs", "%COMPUTED%/x"} {
+		if _, err := Parse([]byte(fmt.Sprintf(base, bad))); err == nil {
+			t.Fatalf("projectDirs must reject %q", bad)
+		}
+	}
+	for _, ok := range []string{".tool/skills", "sub/dir/skills"} {
+		if _, err := Parse([]byte(fmt.Sprintf(base, ok))); err != nil {
+			t.Fatalf("projectDirs must accept %q: %v", ok, err)
+		}
+	}
+}
+
+func TestValidateScanAndScope(t *testing.T) {
+	base := `{"id":"s","detect":{"dirs":["C:/Users/x/.tool/skills"]}%s}`
+	if _, err := Parse([]byte(fmt.Sprintf(base, `,"scan":{"maxDepth":0}`))); err != nil {
+		t.Fatalf("maxDepth 0 must default to 1: %v", err)
+	}
+	if _, err := Parse([]byte(fmt.Sprintf(base, `,"scan":{"maxDepth":9}`))); err == nil {
+		t.Fatal("maxDepth above the limit must be rejected")
+	}
+	if _, err := Parse([]byte(fmt.Sprintf(base, `,"scan":{"nestedSkill":"maybe"}`))); err == nil {
+		t.Fatal("nestedSkill must be independent or resource")
+	}
+	if _, err := Parse([]byte(fmt.Sprintf(base, `,"scope":{"precedence":["user","team"]}`))); err == nil {
+		t.Fatal("unknown scope in precedence must be rejected")
+	}
+	// Claude Code really inverts the default, so a valid inversion must survive.
+	a, err := Parse([]byte(fmt.Sprintf(base, `,"scope":{"precedence":["enterprise","user","project"]}`)))
+	if err != nil {
+		t.Fatalf("personal-over-project precedence must be accepted: %v", err)
+	}
+	if a.Scope.Precedence[1] != "user" {
+		t.Fatalf("precedence order must be preserved, got %v", a.Scope.Precedence)
+	}
+	if a.Scan.MaxDepth != 1 || a.Scan.DedupeKey != "path" {
+		t.Fatalf("scan defaults not applied: %+v", a.Scan)
+	}
+}
+
+func TestValidateDisableConfigNeedsTarget(t *testing.T) {
+	base := `{"id":"d","detect":{"dirs":["C:/Users/x/.tool/skills"]},"disable":%s}`
+	if _, err := Parse([]byte(fmt.Sprintf(base, `{"mode":"config"}`))); err == nil {
+		t.Fatal("disable.mode=config without file/format/key must be rejected")
+	}
+	ok := `{"mode":"config","file":"C:/Users/x/.tool/config.toml","format":"toml","key":"[[skills.config]] path=... enabled=false"}`
+	if _, err := Parse([]byte(fmt.Sprintf(base, ok))); err != nil {
+		t.Fatalf("complete config disable must be accepted: %v", err)
+	}
+	if _, err := Parse([]byte(fmt.Sprintf(base, `{"mode":"unsupported"}`))); err != nil {
+		t.Fatalf("unsupported is a legitimate answer: %v", err)
+	}
+}
+
+func TestValidateVerifiedToolIsADate(t *testing.T) {
+	base := `{"id":"v","detect":{"dirs":["C:/Users/x/.tool/skills"]},"verified":%s}`
+	if _, err := Parse([]byte(fmt.Sprintf(base, `{"adapter":true,"tool":"2026-12-11"}`))); err != nil {
+		t.Fatalf("a date must be accepted: %v", err)
+	}
+	if _, err := Parse([]byte(fmt.Sprintf(base, `{"adapter":true,"tool":"tested"}`))); err == nil {
+		t.Fatal("a free-form 'tested' claim must be rejected")
 	}
 }

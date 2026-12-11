@@ -16,7 +16,7 @@ const UNGROUPED='未分组';
 const PALETTE=['#007AFF','#AF52DE','#30B0C7','#34C759','#FF9500','#FF2D55','#5856D6','#A2845E'];
 
 const state={page:'library',view:'grid',sort:'recent',sel:null,tab:'over',q:'',grp:null,flag:null,impMode:'copy',
-  modal:null,plan:null,scan:null,busy:false,repo:null,drawer:false,cp:null,upstream:null,progress:null,selected:new Set(),selectMode:false,adapterDir:'',discover:null,catalog:[],hidden:[],deck:null,grpOpen:true,eff:null,effTool:''};
+  modal:null,plan:null,scan:null,busy:false,repo:null,drawer:false,cp:null,upstream:null,progress:null,selected:new Set(),selectMode:false,adapterDir:'',discover:null,catalog:[],hidden:[],deck:null,grpOpen:true,eff:null,effTool:'',mx:null};
 let DATA=[],GROUPS=[],TOOLS=[],CPS=[],REPORT={verify:{entries:[],ok:0,bad:0}};
 
 async function api(argv){
@@ -88,9 +88,9 @@ function tint(s){let h=0;for(let i=0;i<s.length;i++)h=(h*31+s.charCodeAt(i))%360
 const grpColor=n=>safeColor((GROUPS.find(g=>g.name===n)||{}).color);
 
 async function load(){
-  const [sk,gr,to,doc,info,cp,ad,ef]=await Promise.all([
+  const [sk,gr,to,doc,info,cp,ad,ef,mx]=await Promise.all([
     safeApi(['skill','list']),safeApi(['group','list']),safeApi(['tool','list']),safeApi(['doctor']),safeApi(['repo','info']),safeApi(['checkpoint','list']),
-    safeApi(['tool','adapter','list']),safeApi(['effective'])
+    safeApi(['tool','adapter','list']),safeApi(['effective']),safeApi(['matrix'])
   ]);
   state.repo=info.ok?info.data:null;
   // 仓库没初始化时 core 报 E_REPO_MISSING，doctor / skill list 会连带全部失败。
@@ -115,6 +115,8 @@ async function load(){
   // 生效视图失败（比如 core 版本比界面旧）不能拖垮整页：给一个形状完整的空结果，
   // 页面照样能打开，只是会说明取不到。
   state.eff=ef.ok?ef.data:{tools:[],summary:{},repoReady:false,notice:ef.error?.msg||''};
+  // 矩阵是同一份数据的另一种切法：取不到就退化成空表，而不是让整页打不开。
+  state.mx=mx.ok?mx.data:{tools:[],rows:[],repoReady:false,notice:mx.error?.msg||''};
   const effTools=state.eff.tools||[];
   if(!effTools.some(t=>t.tool===state.effTool)){
     state.effTool=((effTools.find(t=>t.status==='detected')||effTools[0])||{}).tool||'';
@@ -125,6 +127,10 @@ async function load(){
     marker:t.marker||'SKILL.md',manifest:t.manifest||'SKILL.md',
     candidates:t.candidates||[],error:t.error||'',
     bindings:t.bindings||0,
+    modes:t.modes||[],precedence:t.precedence||[],maxDepth:t.maxDepth||1,
+    dedupeKey:t.dedupeKey||'path',manifestMustBeReal:!!t.manifestMustBeReal,
+    projectDirs:t.projectDirs||[],sharedDirs:t.sharedDirs||[],
+    verified:t.verified||null,disableMode:t.disableMode||'',disableNote:t.disableNote||'',
     linked:((REPORT.verify&&REPORT.verify.entries)||[]).some(e=>e.tool===t.id),
     health:t.status==='detected'?'ok':'unsupported'
   }));
@@ -214,6 +220,9 @@ function renderSide(){
       <button class="navitem ${state.page==='effective'?'on':''}" data-page="effective" title="工具此刻真正会加载什么，以及没加载的原因">
         <svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M1.8 8S4.2 3.8 8 3.8 14.2 8 14.2 8 11.8 12.2 8 12.2 1.8 8 1.8 8z"/><circle cx="8" cy="8" r="1.7"/></svg>
         <span>生效视图</span><span class="st">${(state.eff?.summary?.effective)||0} 生效</span></button>
+      <button class="navitem ${state.page==='matrix'?'on':''}" data-page="matrix" title="skill × 工具：一屏看完全部接入与缺口">
+        <svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2" y="2.6" width="12" height="10.8" rx="1.6"/><path d="M2 6h12M6.4 2.6v10.8M11 2.6v10.8"/></svg>
+        <span>矩阵</span><span class="st">${(state.mx?.tools?.length)||0} 工具</span></button>
     </div>
     <div class="sfoot">
       <button class="btn sm" style="width:100%;justify-content:center" data-page="doctor">
@@ -537,7 +546,23 @@ function viewEffective(){
       <div style="font-size:26px;font-weight:600;margin-top:6px">${c.notLoaded||0}</div><div class="ti">仓库里启用着，这个工具读不到</div></div>
   </div>`;
   const dirLine=`<div class="kv2" style="margin-top:16px"><span>扫描目录</span><span class="mono" style="font-size:10.5px;word-break:break-all">${esc(t.skillsDir||'—')}</span></div>
-    ${(t.dirs||[]).filter(d=>d.note).map(d=>`<div class="ti" style="margin-top:4px">${esc(d.note)}</div>`).join('')}`;
+    ${(t.dirs||[]).filter(d=>d.note||d.readers).map(d=>`<div class="ti" style="margin-top:4px">${esc(d.note||'')}${d.readers&&!d.note?'　'+esc(d.readers.join('、'))+' 也会读到':''}</div>`).join('')}`;
+
+  // 适配器的事实，不留给用户猜：它读多深、按什么去重、谁压谁、怎么停用、有没有实测过。
+  const PNAME={enterprise:'企业',user:'个人',project:'项目'};
+  const facts=[
+    `扫描深度 ${t.maxDepth||1}`,
+    (t.dedupeKey==='name'?'按名称去重':'按路径去重'),
+    `优先级 ${(t.precedence||[]).map(p=>PNAME[p]||p).join(' › ')||'—'}`,
+    `部署 ${(t.modes||['junction']).join(' / ')}`,
+    t.disableMode==='config'?'单点禁用：写工具配置':(t.disableMode==='unsupported'?'无单点禁用':'单点禁用：移除投影'),
+    t.verified?.tool?`已实测加载 ${t.verified.tool}`:(t.verified?.adapter?'扫描已实测·加载未实测':'未实测')
+  ].join('　·　');
+  const factsLine=`<div class="facts">${esc(facts)}</div>`;
+  // 声明了但这个版本还没落实的东西，必须写在页面上，否则视图看起来比实际完整。
+  const deferred=(t.deferred||[]).length
+    ?`<div class="dnote"><b>本版本未落实</b>${(t.deferred||[]).map(x=>`<div>· ${esc(x)}</div>`).join('')}${t.verified?.note?`<div class="ti" style="margin-top:6px">适配器说明：${esc(t.verified.note)}</div>`:''}</div>`
+    :(t.verified?.note?`<div class="ti" style="margin-top:8px">适配器说明：${esc(t.verified.note)}</div>`:'');
 
   const rows=(t.entries||[]).map(en=>{
     const col=EFF_COLOR[en.status]||'var(--ink-3)';
@@ -560,13 +585,64 @@ function viewEffective(){
     <span class="ti">${esc(g.hint||'')}</span>
     <span><button class="btn sm" data-act="bindgap" data-skill="${esc(g.skill)}" data-tool="${esc(t.tool)}">接入</button></span></div>`).join('');
 
-  return head+notice+tabs+dirLine+stats+
+  return head+notice+tabs+dirLine+factsLine+stats+deferred+
     `<div class="h5" style="margin-top:20px">工具目录里有什么<span style="font-weight:400;color:var(--ink-3)">　会加载的、读不到的、以及不属于仓库的</span></div>`+
     (rows?`<div class="rows eff"><div class="rowhead"><span></span><span>skill</span><span>状态</span><span>依据</span><span>说明</span><span></span></div>${rows}</div>`
       :`<div class="empty">这个目录里还没有 skill。用下面的「接入」把仓库里的接进来。</div>`)+
     `<div class="h5" style="margin-top:20px">仓库里有、这个工具读不到</div>`+
     (gaps?`<div class="rows gaps"><div class="rowhead"><span></span><span>skill</span><span>原因</span><span>怎么办</span><span></span></div>${gaps}</div>`
       :`<div class="ghint">${eff.repoReady?'没有缺口：仓库里启用的 skill 都已接入这个工具。':'仓库不可用，无法判断哪些 skill 还没接入。'}</div>`);
+}
+
+/* 矩阵：行是 skill，列是工具。它不重新扫描——数据来自与生效视图同一次的
+   effective 结果，只是换个切法，所以两个页面不会互相打架。 */
+const MX_CELL={
+  effective:{label:'生效',color:'var(--ok)'},
+  broken:{label:'读不到',color:'var(--warn)'},
+  foreign:{label:'外部',color:'var(--ink-3)'},
+  missing:{label:'未接入',color:'var(--line-2)'},
+  disabled:{label:'停用',color:'var(--line-2)'},
+  untracked:{label:'账本有·目录无',color:'var(--warn)'},
+  unknown:{label:'—',color:'var(--line-2)'}
+};
+
+function viewMatrix(){
+  const mx=state.mx||{tools:[],rows:[]};
+  const tools=mx.tools||[], rows=mx.rows||[];
+  const head=`<div class="phead"><div><h1>矩阵</h1>
+    <div class="sub"><span>skill × 工具</span><span class="sep"></span><span>一格一答：生效、读不到、外部、未接入、停用</span></div></div>
+    <div class="pactions"><button class="btn" data-act="refresh">刷新</button></div></div>`;
+  const notice=mx.repoReady?'':`<div class="notice"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="8" cy="8" r="6"/><path d="M8 4.8v3.6M8 11h.01"/></svg>
+    <span>${esc(mx.notice||'仓库不可用')}</span><span class="r"><button class="btn sm" data-act="initrepo">初始化仓库</button></span></div>`;
+  if(!tools.length)return head+notice+`<div class="empty">还没有任何适配器。到「接入工具」添加一个。</div>`;
+  if(!rows.length)return head+notice+`<div class="empty">矩阵还是空的。仓库里放一个 skill，或让工具目录里有内容，再回来看。</div>`;
+
+  const headCells=tools.map(t=>`<th>
+      <div class="mxth">${esc(t.name||t.id)}</div>
+      <div class="mth ${t.detected?(t.verified?'ok':'plain'):'off'}">${t.detected?(t.verified?'已实测':'未实测'):'未安装'}</div>
+    </th>`).join('');
+  const body=rows.map(r=>{
+    const cells=tools.map((t,i)=>{
+      const st=r.cells[i]||'unknown', meta=MX_CELL[st]||MX_CELL.unknown;
+      const note=(r.notes||[])[i]||'';
+      // 未接入且仓库里启用着：这一格是可以直接动手的
+      const act=(st==='missing'&&r.enabled&&t.detected)
+        ?`<button class="mxact" data-act="bindcell" data-skill="${esc(r.skill)}" data-tool="${esc(t.id)}">接入</button>`:'';
+      return `<td class="mxcell"><span class="mxdot" style="background:${meta.color}"></span><span class="mxl" title="${esc(note||meta.label)}">${meta.label}</span>${act}</td>`;
+    }).join('');
+    const flags=[];
+    if(r.group)flags.push(`<span class="mxg">${esc(r.group)}</span>`);
+    if(!r.inRepo)flags.push('<span class="mini">只在工具目录</span>');
+    else if(!r.enabled)flags.push('<span class="mini">仓库内停用</span>');
+    return `<tr><td class="mxname"><span class="nm">${esc(r.skill)}</span>${flags.join('')}</td>${cells}</tr>`;
+  }).join('');
+
+  const legend=Object.keys(MX_CELL).filter(k=>k!=='unknown'&&k!=='untracked').map(k=>
+    `<span class="mxlg"><span class="mxdot" style="background:${MX_CELL[k].color}"></span>${MX_CELL[k].label}</span>`).join('');
+
+  return head+notice+
+    `<table class="mtx"><thead><tr><th class="mxcorner">skill</th>${headCells}</tr></thead><tbody>${body}</tbody></table>`+
+    `<div class="mxlegend">${legend}<span class="mxlg nar">未安装的工具仍占一列：这个 skill 没在那里，也是一条信息</span></div>`;
 }
 
 function viewHistory(){
@@ -775,7 +851,7 @@ function alertBars(){
 }
 
 function render(){
-  const map={library:viewLibrary,tools:viewTools,import:viewImport,doctor:viewDoctor,history:viewHistory,effective:viewEffective};
+  const map={library:viewLibrary,tools:viewTools,import:viewImport,doctor:viewDoctor,history:viewHistory,effective:viewEffective,matrix:viewMatrix};
   renderSide();
   // 没仓库时，库页整页换成引导；其余页（工具/体检）仍能看，保留自救条。
   const body=state.repoMissing&&state.page==='library'
@@ -1014,6 +1090,8 @@ document.addEventListener('click',async e=>{
       await plan(['bind','plan','--skill',id,'--tool',el.dataset.tool],`接入 ${id} → ${el.dataset.tool}`,'bind');break;
     }
     case 'bindgap':
+      await plan(['bind','plan','--skill',el.dataset.skill,'--tool',el.dataset.tool],`接入 ${el.dataset.skill} → ${el.dataset.tool}`,'bind');break;
+    case 'bindcell':
       await plan(['bind','plan','--skill',el.dataset.skill,'--tool',el.dataset.tool],`接入 ${el.dataset.skill} → ${el.dataset.tool}`,'bind');break;
     case 'unbind':await plan(['unbind','plan','--skill',el.dataset.skill,'--tool',el.dataset.tool],
       `断开 ${el.dataset.skill} → ${el.dataset.tool}`,'unbind');break;

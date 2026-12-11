@@ -561,6 +561,11 @@ func (e *Engine) ToolList(rescan bool) (*ToolListOut, error) {
 			Editable: &editable, Method: a.Link.Preferred,
 			Marker: a.Detect.Marker, Manifest: a.Skill.Manifest,
 			Bindings: &n,
+			Modes:    linkModes(a), Precedence: a.Scope.Precedence,
+			MaxDepth: a.Scan.MaxDepth, DedupeKey: a.Scan.DedupeKey,
+			ManifestMustBeReal: a.Link.ManifestMustBeReal,
+			ProjectDirs:        a.Detect.ProjectDirs, SharedDirs: a.Detect.SharedDirs,
+			Verified: &a.Verified, DisableMode: a.Disable.Mode, DisableNote: a.Disable.Note,
 		}
 		if err := a.Probe(); err != nil {
 			row.Status = "notDetected"
@@ -597,10 +602,30 @@ func (e *Engine) loadTool(id string) (*adapter.Adapter, error) {
 	if err := a.Probe(); err != nil {
 		return nil, err
 	}
-	if a.Link.Preferred != "junction" {
-		return nil, errf(codes.UnsupportedTool, "%s requires %s; copy is forbidden", id, a.Link.Preferred)
+	if a.Link.Preferred == "copy" {
+		// Declared is not implemented. Saying "copy is forbidden" would misstate
+		// the reason: the schema allows it precisely so an adapter can describe a
+		// tool honestly, and the missing half is our executor, not the tool.
+		return nil, errf(codes.UnsupportedTool,
+			"%s 要求 copy 部署，本版本只会建链接；先把 link.preferred 改成 junction，或等 sync 支持", id)
 	}
 	return a, nil
+}
+
+// linkModes lists the deployment modes an adapter declares, preferred first and
+// deduplicated. The UI shows all of them, so "junction" alone no longer implies
+// the adapter promised only junctions.
+func linkModes(a *adapter.Adapter) []string {
+	out := make([]string, 0, 1+len(a.Link.Fallback))
+	seen := map[string]bool{}
+	for _, m := range append([]string{a.Link.Preferred}, a.Link.Fallback...) {
+		if m == "" || seen[m] {
+			continue
+		}
+		seen[m] = true
+		out = append(out, m)
+	}
+	return out
 }
 
 // ---------------------------------------------------------------- bind
@@ -724,6 +749,24 @@ func (e *Engine) BindPlan(skill, tool string) (*model.Plan, []model.Warning, err
 		summary = fmt.Sprintf("重建 %s → %s（链接曾指向别处）", skill, a.Name)
 	}
 	ops = append(ops, op)
+	// Two facts the plan cannot fix but the user has to know before confirming:
+	// an adapter nobody measured, and a tool that skips a symlinked manifest.
+	if !a.Verified.Adapter && a.Source != "custom" {
+		note := a.Verified.Note
+		if note == "" {
+			note = "该适配器的规则未经实测"
+		}
+		fmWarnings = append(fmWarnings, model.Warning{Code: codes.WAdapterUnverified,
+			Msg: fmt.Sprintf("%s：%s。接入后请确认工具真的加载了它", a.Name, note)})
+	}
+	if a.Link.ManifestMustBeReal {
+		mf := filepath.Join(skillDir, a.Skill.Manifest)
+		if fi, err := os.Lstat(mf); err == nil && fi.Mode()&os.ModeSymlink != 0 || wop.IsJunction(mf) {
+			fmWarnings = append(fmWarnings, model.Warning{Code: codes.WManifestIsLink,
+				Msg: fmt.Sprintf("%s 会跳过 symlink 形式的 %s，而 %s 的 manifest 本身就是链接：很可能读不到",
+					a.Name, a.Skill.Manifest, skill)})
+		}
+	}
 	plan := &model.Plan{
 		ID: util.Stamp(time.Now()) + "-" + util.ShortID(), Kind: "bind",
 		CreatedAt: util.Now(), Summary: summary,

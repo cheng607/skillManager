@@ -1,0 +1,55 @@
+{
+  "id": "claude-code",
+  "name": "Claude Code",
+  "version": 2,
+  "detect": {
+    "dirs": ["%USERPROFILE%/.claude/skills"],
+    "projectDirs": [".claude/skills"],
+    "resolve": "realpath",
+    "marker": "SKILL.md"
+  },
+  "skillsDir": "",
+  "link": {
+    "preferred": "junction",
+    "fallback": ["copy"],
+    "entryKind": "dir",
+    "atomic": true
+  },
+  "skill": {
+    "manifest": "SKILL.md",
+    "frontmatter": {
+      "required": ["name", "description"],
+      "optional": ["allowed-tools", "license", "version"],
+      "nameMustMatchDir": true
+    },
+    "ignore": [".DS_Store", "Thumbs.db"]
+  },
+  "verify": {
+    "readBack": true,
+    "requireParsableFrontmatter": true
+  },
+  "scan": {
+    "maxDepth": 1,
+    "nestedSkill": "resource",
+    "dedupeKey": "path"
+  },
+  "scope": {
+    "precedence": ["enterprise", "user", "project"]
+  },
+  "disable": {
+    "mode": "config",
+    "file": "%USERPROFILE%/.claude/settings.json",
+    "format": "json",
+    "key": "skillOverrides.<skill> = off",
+    "note": "settings.json 的 skillOverrides 支持 off / name-only 等档位"
+  },
+  "verified": {
+    "adapter": false,
+    "note": "目录与规则取自需求矩阵（§7）。本机未安装 Claude Code，界面只作只读展示。"
+  },
+  "notes": {
+    "precedence": "优先级是企业 > 个人 > 项目：个人目录压项目目录，与其他工具相反。默认模型不能假定「项目优先」，所以这份适配器显式声明。",
+    "shared": "不读 ~/.agents/skills。给 Codex 或 Cursor 往共享目录投放内容，不会连带影响 Claude Code。",
+    "broken": "断链会被静默跳过：目录里有条目、工具却什么都没加载时，这里正是唯一能看见原因的地方。"
+  }
+}

@@ -351,6 +351,11 @@ func effective(e *engine.Engine, c call) (any, string, []model.Warning, error) {
 	return res, "", nil, err
 }
 
+func matrix(e *engine.Engine, c call) (any, string, []model.Warning, error) {
+	res, err := e.Matrix()
+	return res, "", nil, err
+}
+
 func verify(e *engine.Engine, c call) (any, string, []model.Warning, error) {
 	res, err := e.Verify(c.flag("--tool"))
 	return res, "", nil, err

@@ -232,6 +232,26 @@ ck "bind to ad hoc adapter rc" "$rc" 0
 run "$SKILLM" effective --tool e2etool
 ck "effective after bind" "$(jget "$out" "['data']['tools'][0]['counts']['effective']")" "1"
 ck "visible after bind" "$(jget "$out" "['data']['tools'][0]['counts']['visible']")" "3"
+# 矩阵和生效视图必须说同一件事：一格是「生效」，一格是「未接入」，停用的那格不是待办。
+run "$SKILLM" skill new gamma --desc "third skill"
+ck "matrix fixture skill rc" "$rc" 0
+run "$SKILLM" matrix
+ck "matrix rc" "$rc" 0
+read -r mxdcell mxgcell mxbcell mxcols <<<"$(printf '%s' "$out" | python -c "
+import json,sys
+d=json.load(sys.stdin)['data']
+cols=[t['id'] for t in d['tools']]
+i=cols.index('e2etool')
+def cell(s):
+    for r in d['rows']:
+        if r['skill']==s: return r['cells'][i]
+    return 'NONE'
+print(cell('deck'), cell('gamma'), cell('beta'), len(cols))" 2>/dev/null)"
+ck "matrix cell for bound skill" "$mxdcell" "effective"
+ck "matrix cell for unbound skill" "$mxgcell" "missing"
+ck "matrix cell for disabled skill" "$mxbcell" "disabled"
+# 内置适配器永远在：列数不能退化成「只有一个工具」。
+ck "matrix keeps every adapter as a column" "$(test "${mxcols:-0}" -ge 4 && echo yes || echo "$mxcols")" "yes"
 run "$SKILLM" unbind plan --skill deck --tool e2etool --yes
 ck "unbind from ad hoc adapter rc" "$rc" 0
 

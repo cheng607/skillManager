@@ -2,7 +2,7 @@
 
 <h1 align="center">SkillM</h1>
 
-<p align="center">Windows 上的 skill 仓库管理器：一份内容，多个工具共用。</p>
+<p align="center">Windows 上的 skill 仓库管理器：一份内容，多个 Agent 共用。</p>
 
 ## 目录
 
@@ -26,9 +26,11 @@
 
 同一份 skill 往往要在多个工具里各存一份。副本一多，改动就会漏：改了一处，另外几处还是旧版本，时间越久越难对齐。
 
-SkillM 把这些副本收敛成一个仓库。工具的 skill 目录里只放指向仓库的目录 junction（链接），内容永远只有一份；每次写入都先预演、再执行，最后回读校验，写坏了还能退回检查点。
+SkillM 把这些副本收敛成一个仓库。工具的 skill 目录里只放指向仓库的目录链接，内容永远只有一份；每次写入都先预演、再执行，最后回读校验，写坏了还能退回检查点。
 
-链接方案的前提已实测：WorkBuddy 会扫描子项 junction，并能从链接路径加载、调用 skill。
+工具是数据，不是代码：内置 WorkBuddy、Codex CLI、Claude Code、Pi 四份适配器，新增工具只是放一份 JSON。每个适配器都要交代自己读哪些目录、读多深、谁压谁、怎么停用、有没有实测过——这些不是文档里的一句话，而是 `skillm effective` 与 `skillm matrix` 的依据。
+
+链接是否被跟随，按工具分别实测：WorkBuddy 会扫描子项 junction 并从链接路径加载；其余工具的声明来自各自的规则与实测记录，适配器里用 `verified` 标明「扫描已验证」与「加载已验证」是两件事，界面不会把前者说成后者。
 
 ## 核心概念
 
@@ -36,7 +38,7 @@ SkillM 把这些副本收敛成一个仓库。工具的 skill 目录里只放指
 |---|---|
 | **仓库** | 存放 skill 的目录，也是唯一的内容副本；元数据放在 `.skillm/` 子目录 |
 | **skill** | 一个含 `SKILL.md` 的文件夹，可分组、可启用与停用 |
-| **工具** | 读取 skill 的外部程序（当前适配 WorkBuddy），其定义为一份 JSON |
+| **工具** | 读取 skill 的外部程序（WorkBuddy / Codex / Claude Code / Pi / 自定义），其定义为一份 JSON |
 | **接入** | 在工具的 skill 目录里为某个 skill 创建 junction 的动作 |
 | **检查点** | 每次 apply 成功后落盘的一条记录：做了哪些操作、做完后的状态哈希、被覆盖的原件在哪；可据此回到那一刻 |
 
@@ -44,6 +46,7 @@ SkillM 把这些副本收敛成一个仓库。工具的 skill 目录里只放指
 
 - **单一副本**：skill 只存一份，工具目录里是链接，改一次即全部生效。
 - **看得见生效**：`skillm effective`（界面「生效视图」）逐个工具回答「它此刻会加载什么」——断链、缺 `SKILL.md`、外部条目、未接入分开展示，原因写在旁边。
+- **一屏看全**：`skillm matrix`（界面「矩阵」）把 skill 作行、工具作列，一屏看清哪个 skill 接进了哪些工具、哪一格是空的。未安装的工具仍占一列——「它没在那里」本身就是答案。
 - **写前预演**：写操作分为 `plan` 与 `apply` 两段，`plan` 只读，能先看清将改动哪些文件。
 - **回读校验**：执行后逐项比对哈希与链接目标，不一致即判失败。
 - **可恢复**：进程被强制中断也不会留下半成品，`doctor` 会拦住后续写入，由人决定回滚或保留。
@@ -171,7 +174,7 @@ winget install --id NSIS.NSIS -e
 
 ```bash
 go test ./...                      # 单元测试：指纹、plan、补偿、冲突判定
-bash tools/e2e/e2e-contract.sh     # CLI 契约，187 项
+bash tools/e2e/e2e-contract.sh     # CLI 契约，194 项
 bash tools/e2e/e2e-fixes.sh        # 修复回归，12 项
 ```
 
@@ -251,12 +254,15 @@ skillManager/
 
 ## 已知限制
 
-- 当前只适配 WorkBuddy；新增工具是实现一份适配器 JSON，无需改动代码。
-- 链接是唯一的部署方式，不支持复制模式；不识别链接的工具视为无法接入。
-- 生效视图只判定「目录里有什么、能不能读」，不模拟工具自身的加载顺序，因此不报同名遮蔽，也不估算上下文预算。
+- 内置适配器四个：WorkBuddy、Codex CLI、Claude Code、Pi。其余工具（Cursor、Trae、CodeBuddy、OpenCode、Gemini CLI、Cline、Copilot）按需求文档 §7 的矩阵逐项补齐；新增工具是实现一份适配器 JSON，不用改代码。
+- 适配器分两级可信度：`verified.adapter`（我们的扫描/链接逻辑在该目录上跑通）与 `verified.tool`（真实工具确实加载了它）。只有 WorkBuddy 达到第二级；其余在界面上标「未实测」，接入时会带一条 `W_ADAPTER_UNVERIFIED` 警告——**已链接不等于已生效**。
+- 部署模式：目前只会建链接（junction）。`copy` 已在 schema 里声明，但执行器尚未实现，`sync` 命令也未上线；要求 copy 的适配器接入时会直接报错，而不是悄悄改成链接。
+- 项目级目录（`.claude/skills`、`.codex/skills` 等）已在适配器里声明，本版本不扫描、不接入；生效视图会把这些目录列为「本版本未落实」。
+- 单点禁用（按工具关掉某个 skill）尚未实现：目前「停用」是移除该工具的投影，等于对所有工具一起停用。Codex 的 `config.toml`、Claude 的 `settings.json` 的写法已在适配器里声明，执行器还没做。
+- 生效视图只判定「目录里有什么、能不能读」，不模拟工具自身的加载顺序。优先级模型（`scope.precedence`）已声明，但同名遮蔽还没有跨作用域求值，所以仍不报「谁遮蔽了谁」。
 - 上游能力仅提供比较（`skill upstream`），尚不自动拉取。
 - 不包含常驻监听、系统托盘与内置编辑器。
-- 仅支持 Windows，链接机制依赖 NTFS。
+- 仅支持 Windows，链接机制依赖 NTFS；跨平台需要把链接策略抽象成 symlink。
 - 演示数据：`tools/mock/` 的固定数据含 `doc-writer` 等 13 个 skill 与一条 `git-probe`（源目录占位为 `D:/tmp/skillm-git-source`），仅用于离线渲染，路径不是真实机器。
 
 ## 验收状态
@@ -264,7 +270,9 @@ skillManager/
 - WorkBuddy 的技能列表能识别 junction skill 并正常调用；断开后消失，恢复后重新出现。
 - 批量接入与断开、跨盘 `repo move` 及回迁、跨盘 `skill remove` 与恢复均已实测通过。
 - `skillm effective` 在真实的 WorkBuddy 目录上跑通：目录里一条指向别处的链接被判定为外部条目而非「生效」，未初始化仓库时仍返回完整视图与说明。
-- `go vet`、`gofmt`、`go test ./...` 全绿；端到端契约 187/187，修复回归 12/12。同样的检查在 CI（`.github/workflows/ci.yml`，windows-latest）上随每次推送执行。
+- `skillm matrix` 与本机真实存在的四个工具目录联调通过：Codex（3 个 skill）、Pi（1 个）、WorkBuddy（1 个链接）、Claude Code（未安装，仍占一列）。扫描未越权写入任何工具目录。
+- 适配器 schema 的七个新字段各有拒绝测试（`projectDirs` 越界、`maxDepth` 越限、未知作用域、`disable.mode=config` 缺目标、`verified.tool` 不是日期）；`matrix` 有三条单测（生效/未接入/停用三种格）。
+- `go vet`、`gofmt`、`go test ./...` 全绿；端到端契约 194/194，修复回归 12/12。同样的检查在 CI（`.github/workflows/ci.yml`，windows-latest）上随每次推送执行。
 - 界面侧的四屏布局、批量选择、深色模式、差异弹层与进度展示经无头浏览器与真实点击验证；安装后在真实桌面启动，窗口标题为 `skillm · skill 仓库`。
 
 ## 相关文档

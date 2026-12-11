@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 
 	"skillm/internal/adapter"
@@ -128,8 +129,9 @@ func (e *Engine) Effective(tool string) (*EffectiveOut, error) {
 	}
 
 	lk := newLedgerLookup(ledger)
+	readers := sharedReaders()
 	for _, id := range ids {
-		out.Tools = append(out.Tools, e.effectiveTool(id, repoPath, meta, ledger, lk, out.RepoReady))
+		out.Tools = append(out.Tools, e.effectiveTool(id, repoPath, meta, ledger, lk, out.RepoReady, readers))
 	}
 	sort.SliceStable(out.Tools, func(i, j int) bool {
 		ri, rj := toolStatusRank(out.Tools[i].Status), toolStatusRank(out.Tools[j].Status)
@@ -165,7 +167,7 @@ func toolStatusRank(status string) int {
 	}
 }
 
-func (e *Engine) effectiveTool(id, repoPath string, meta *model.Meta, l *model.Ledger, lk ledgerLookup, repoReady bool) EffectiveTool {
+func (e *Engine) effectiveTool(id, repoPath string, meta *model.Meta, l *model.Ledger, lk ledgerLookup, repoReady bool, readers map[string][]string) EffectiveTool {
 	blk := EffectiveTool{
 		Tool: id, Status: "detected",
 		Entries:   make([]EffectiveEntry, 0),
@@ -181,57 +183,159 @@ func (e *Engine) effectiveTool(id, repoPath string, meta *model.Meta, l *model.L
 	// one, and effectiveDirs marks that directory by comparing against it.
 	probeErr := a.Probe()
 	blk.Name = a.Name
-	blk.Dirs = effectiveDirs(a)
+	blk.MaxDepth, blk.NestedSkill, blk.DedupeKey = a.Scan.MaxDepth, a.Scan.NestedSkill, a.Scan.DedupeKey
+	blk.Modes = linkModes(a)
+	blk.Precedence, blk.ProjectDirs, blk.SharedDirs = a.Scope.Precedence, a.Detect.ProjectDirs, a.Detect.SharedDirs
+	blk.Verified = a.Verified
+	blk.DisableMode, blk.DisableNote = a.Disable.Mode, a.Disable.Note
+	blk.Deferred = deferredByThisVersion(a)
+	blk.Dirs = effectiveDirs(a, readers)
 	if probeErr != nil {
 		blk.Status, blk.Error = "notDetected", probeErr.Error()
 		return finishEffectiveTool(blk)
 	}
 	blk.SkillsDir = a.SkillsDir
 
-	items, readErr := os.ReadDir(a.SkillsDir)
+	found, readErr := scanToolSkills(a)
 	if readErr != nil {
 		blk.Error = "无法读取工具目录：" + readErr.Error()
 		return finishEffectiveTool(blk)
 	}
-	for _, de := range items {
-		name := de.Name()
-		if strings.HasPrefix(name, ".") {
-			continue
-		}
-		full := filepath.Join(a.SkillsDir, name)
-		junc := wop.IsJunction(full)
-		if !junc {
-			// Ordinary files (BUILD_INFO.json, thumbnails, .DS_Store) are not
-			// skills; a real directory is, even when it is missing its manifest —
-			// that is exactly the case worth reporting.
-			fi, statErr := os.Stat(full)
-			if statErr != nil || !fi.IsDir() {
-				continue
-			}
-		}
-		blk.Entries = append(blk.Entries, e.effectiveEntry(a, full, name, junc, meta, lk, repoPath, repoReady))
+	for _, f := range found {
+		junc := f.depth == 1 && wop.IsJunction(f.path)
+		blk.Entries = append(blk.Entries, e.effectiveEntry(a, f.path, f.name, f.depth, junc, meta, lk, repoPath, repoReady))
 	}
 	blk.NotLoaded = effectiveGaps(a, blk.Entries, meta, l, repoPath, repoReady)
 	return finishEffectiveTool(blk)
 }
 
-// effectiveDirs lists the candidate directories in adapter order, collapsing
-// spellings of the same directory. The one Probe chose is the only one scanned;
-// the rest say so rather than pretending to be part of the view.
-func effectiveDirs(a *adapter.Adapter) []EffectiveDir {
-	out := make([]EffectiveDir, 0, len(a.Detect.Dirs))
-	seen := map[string]bool{}
-	for _, c := range a.Candidates() {
-		k := c.Resolved
-		if k == "" {
-			k = c.Dir
+// deferredByThisVersion lists what an adapter declares but this build does not
+// act on. Saying it out loud is the difference between a schema and a promise:
+// project-level dirs and config-file disables are declared in every adapter that
+// needs them, and hiding that would make the view look more complete than it is.
+func deferredByThisVersion(a *adapter.Adapter) []string {
+	out := make([]string, 0, 3)
+	if len(a.Detect.ProjectDirs) > 0 {
+		out = append(out, "项目级目录（"+strings.Join(a.Detect.ProjectDirs, "、")+"）尚未扫描：项目级接入在 v0.4")
+	}
+	if a.Disable.Mode == "config" {
+		out = append(out, "单点禁用（写 "+a.Disable.File+"）尚未实现：当前停用只能移除投影")
+	}
+	for _, m := range append([]string{a.Link.Preferred}, a.Link.Fallback...) {
+		if m == "copy" {
+			out = append(out, "copy 部署尚未实现：现在只会建链接，需要同步的副本走 sync（未上线）")
+			break
 		}
-		key := physKey(k)
-		if seen[key] {
+	}
+	return out
+}
+
+// sharedReaders maps a shared directory to every tool that reads it. This is the
+// "invisible coupling" the design doc warns about: dropping content into
+// ~/.agents/skills feeds Codex, Cursor and Copilot at once, and a tool that
+// declares it must be able to say who else is looking.
+func sharedReaders() map[string][]string {
+	out := map[string][]string{}
+	for _, id := range adapter.All() {
+		a, err := adapter.Load(id)
+		if err != nil {
 			continue
 		}
+		for _, c := range a.SharedCandidates() {
+			if !c.Exists {
+				continue
+			}
+			k := physKey(c.Resolved)
+			out[k] = append(out[k], a.ID)
+		}
+	}
+	return out
+}
+
+// scanToolSkills lists what the tool would look at, honoring its declared depth.
+// Depth 1 is the ordinary case and keeps the old behaviour: every immediate
+// child directory counts, marker or not, because a directory missing its
+// SKILL.md is exactly the thing worth reporting. Deeper levels only produce
+// entries when the tool treats a nested manifest as its own skill.
+type effFound struct {
+	name  string
+	path  string
+	depth int
+}
+
+func scanToolSkills(a *adapter.Adapter) ([]effFound, error) {
+	out := make([]effFound, 0)
+	maxDepth := a.Scan.MaxDepth
+	if maxDepth < 1 {
+		maxDepth = 1
+	}
+	var walk func(dir string, depth int) error
+	walk = func(dir string, depth int) error {
+		items, err := os.ReadDir(dir)
+		if err != nil {
+			return err
+		}
+		for _, de := range items {
+			name := de.Name()
+			if strings.HasPrefix(name, ".") {
+				continue
+			}
+			full := filepath.Join(dir, name)
+			junc := wop.IsJunction(full)
+			if !junc {
+				if fi, statErr := os.Stat(full); statErr != nil || !fi.IsDir() {
+					continue
+				}
+			}
+			switch {
+			case depth == 1:
+				out = append(out, effFound{name: name, path: full, depth: 1})
+			case a.Scan.NestedSkill == "independent":
+				if _, err := os.Stat(filepath.Join(full, a.Skill.Manifest)); err == nil {
+					rel, relErr := filepath.Rel(a.SkillsDir, full)
+					if relErr != nil {
+						rel = name
+					}
+					out = append(out, effFound{name: filepath.ToSlash(rel), path: full, depth: depth})
+				}
+			}
+			// A junction points at the repository; descending through it would
+			// scan the same content twice. Depth is also a hard stop.
+			if junc || depth >= maxDepth {
+				continue
+			}
+			if err := walk(full, depth+1); err != nil {
+				continue
+			}
+		}
+		return nil
+	}
+	if err := walk(a.SkillsDir, 1); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// effectiveDirs lists every directory that matters to this tool: the candidates
+// it might read, the shared dirs it borrows, and the project-level patterns it
+// declares. Only the probed one is scanned; the rest say what they are instead
+// of pretending to be part of the view.
+func effectiveDirs(a *adapter.Adapter, readers map[string][]string) []EffectiveDir {
+	out := make([]EffectiveDir, 0, len(a.Detect.Dirs))
+	seen := map[string]bool{}
+	add := func(d EffectiveDir) {
+		key := physKey(d.Resolved)
+		if d.Resolved == "" {
+			key = util.Norm(d.Dir)
+		}
+		if seen[key] {
+			return
+		}
 		seen[key] = true
-		d := EffectiveDir{Dir: c.Dir, Resolved: c.Resolved, Exists: c.Exists, Error: c.Error}
+		out = append(out, d)
+	}
+	for _, c := range a.Candidates() {
+		d := EffectiveDir{Dir: c.Dir, Resolved: c.Resolved, Exists: c.Exists, Error: c.Error, Role: "global"}
 		if c.Exists && a.SkillsDir != "" {
 			if util.SameDir(c.Resolved, a.SkillsDir) {
 				d.Active = true
@@ -239,16 +343,44 @@ func effectiveDirs(a *adapter.Adapter) []EffectiveDir {
 				d.Note = "按适配器顺序，工具读取的是 " + a.SkillsDir + "；这个目录未扫描"
 			}
 		}
-		out = append(out, d)
+		add(d)
 	}
+	for _, c := range a.SharedCandidates() {
+		d := EffectiveDir{Dir: c.Dir, Resolved: c.Resolved, Exists: c.Exists, Error: c.Error, Role: "shared"}
+		if c.Exists {
+			if others := othersReading(readers, physKey(c.Resolved), a.ID); len(others) > 0 {
+				d.Readers = others
+				d.Note = "共享目录：往这里投放内容，" + strings.Join(others, "、") + " 也会读到"
+			} else {
+				d.Note = "共享目录：该工具读取它，但当前没有别的适配器声明同一个目录"
+			}
+		}
+		add(d)
+	}
+	for _, p := range a.Detect.ProjectDirs {
+		// Exists stays false on purpose: nothing was evaluated, and a false that
+		// means "not looked at" must not read as "not there".
+		add(EffectiveDir{Dir: p, Role: "project", Pending: true})
+	}
+	return out
+}
+
+func othersReading(readers map[string][]string, key, self string) []string {
+	out := make([]string, 0, len(readers[key]))
+	for _, id := range readers[key] {
+		if id != self {
+			out = append(out, id)
+		}
+	}
+	sort.Strings(out)
 	return out
 }
 
 // effectiveEntry classifies one directory the tool can see. The order of the
 // checks matters: a dangling junction is broken no matter what its frontmatter
 // says, so it returns before the manifest is even looked for.
-func (e *Engine) effectiveEntry(a *adapter.Adapter, full, name string, junc bool, meta *model.Meta, lk ledgerLookup, repoPath string, repoReady bool) EffectiveEntry {
-	en := EffectiveEntry{Skill: name, Path: full, Dir: a.SkillsDir, Kind: "dir", Status: effEffective}
+func (e *Engine) effectiveEntry(a *adapter.Adapter, full, name string, depth int, junc bool, meta *model.Meta, lk ledgerLookup, repoPath string, repoReady bool) EffectiveEntry {
+	en := EffectiveEntry{Skill: name, Path: full, Dir: a.SkillsDir, Kind: "dir", Status: effEffective, Depth: depth}
 	ledSkill, managed := lk.find(full)
 	en.Managed = managed
 
@@ -285,6 +417,14 @@ func (e *Engine) effectiveEntry(a *adapter.Adapter, full, name string, junc bool
 		if managed {
 			en.Skill = ledSkill
 			en.Warn = "账本记录的是链接，但这里是真实目录：可能被外部替换过"
+		} else if depth > 1 {
+			// Codex counts a nested SKILL.md as its own skill; every other tool
+			// treats it as a resource. Either way it is not the repository's row,
+			// so it is foreign — but the reason has to name the nesting.
+			en.Status = effForeign
+			en.Kind = "nested-dir"
+			en.Reason = "嵌套目录里的 " + a.Skill.Manifest + "：该工具按深度 " +
+				strconv.Itoa(depth) + " 把它当成独立 skill，skillm 只管理顶层"
 		} else {
 			en.Status = effForeign
 			en.Reason = "独立的真实目录（不是仓库的投影）：改它不会同步到仓库"

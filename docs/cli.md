@@ -45,13 +45,14 @@ skillm group list|create|rename|delete|reorder
 
 # 工具与接入
 skillm tool list|detect|scan --tool workbuddy
-skillm tool adapter list|show <id>|test <id>|save --file <json>|remove <id>|restore <id>
-skillm bind plan --skill S --tool T
+skillm tool adapter list|show <id>|test <id>|save --file <json>|remove <id>|restore <id>skillm bind plan --skill S --tool T
 skillm bind apply --plan <id>
 skillm unbind plan --skill S --tool T
 skillm unbind apply --plan <id>
 skillm effective [--tool T]
 #   生效视图：工具目录里有什么、能不能读、哪些没接入；只读，不要求仓库已初始化
+skillm matrix
+#   skill × 工具：一屏看完全部接入与缺口；数据来自 effective，不另扫一遍
 skillm verify [--tool T]
 #   工具名拼错会直接报 E_UNSUPPORTED_TOOL（exit 1），不会返回「0 条链接，一切正常」
 #   只读对账，不要求仓库已初始化；空核对范围靠 repoReady/notice 说明原因（见下节）
@@ -123,6 +124,36 @@ skillm skill list --group 文档 --state on --q pdf
     "reason":"指向仓库之外的链接：会加载，但不是仓库的内容"}],
   "notLoaded":[]}],"repoReady":false,
   "notice":"仓库不可用（未初始化、已移动或配置损坏）：只列出工具目录里实际存在的内容，无法说明哪些 skill 属于仓库。"}}
+```
+
+## matrix：一屏看完全部接入
+
+`effective` 一次回答一个工具；`matrix` 把所有工具摆在一起：**行 = skill，列 = 适配器，格 = 状态**。它不是第二次扫描——数据全部来自 `effective`，所以两个视图不会对同一个目录给出两种说法。
+
+格子只有七种取值：
+
+| 格 | 含义 | 能否直接动手 |
+|---|---|---|
+| `effective` | 工具会加载，内容来自仓库 | — |
+| `broken` | 目录里有，读不到（断链、缺 `SKILL.md`、frontmatter 不合法） | 断开重接 |
+| `foreign` | 会加载，但不是仓库的内容 | 不处理 |
+| `missing` | 仓库里启用着，没接进这个工具 | 点「接入」走 `bind plan` |
+| `disabled` | 仓库里停用了——缺席正是结果，不是待办 | — |
+| `untracked` | 账本说已接入，工具目录里却没有 | 重建投影 |
+| `unknown` | 该工具未探测到，这一格无从判断 | 先配置路径 |
+
+三条设计取舍：
+
+1. **未安装的工具照样占一列。** 删掉这列等于替用户回答「这个 skill 不在那里也没关系」；留着，`unknown` 本身就是信息。
+2. **只在工具目录里存在的 skill 也占一行。** 那正是要暴露的重复：同一个名字在仓库里没有、在某个工具里有一份独立副本。
+3. **停用不是缺口。** 把 `disabled` 渲染成 `missing` 会得到一张永远清不完的待办表。
+
+```json
+{"ok":true,"data":{
+  "tools":[{"id":"codex","name":"Codex CLI","detected":true,"verified":true,"disableMode":"config"},
+           {"id":"claude-code","name":"Claude Code","detected":false,"verified":false}],
+  "rows":[{"skill":"cangjie-skill","group":"技术","enabled":true,"inRepo":true,
+           "cells":["missing","unknown"]}]}}
 ```
 
 ## verify：读的是账本，不是体检

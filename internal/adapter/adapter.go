@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"time"
 
 	"skillm/internal/codes"
 	"skillm/internal/frontmatter"
@@ -38,6 +39,16 @@ func expandPath(p string) string {
 	})
 }
 
+// unresolvedEnv returns the name of the first %VAR% still standing after
+// expansion, or "". A path that still contains one cannot be resolved on this
+// machine, and the reason is the variable, not the directory.
+func unresolvedEnv(p string) string {
+	if m := winEnv.FindStringSubmatch(p); m != nil {
+		return m[1]
+	}
+	return ""
+}
+
 // Adapter is the runtime form of an adapter JSON file.
 type Adapter struct {
 	ID        string            `json:"id"`
@@ -48,7 +59,10 @@ type Adapter struct {
 	Link      Link              `json:"link"`
 	Skill     SkillSpec         `json:"skill"`
 	Verify    Verify            `json:"verify"`
+	Scan      Scan              `json:"scan"`
+	Scope     Scope             `json:"scope"`
 	Disable   Disable           `json:"disable"`
+	Verified  Verified          `json:"verified"`
 	Notes     map[string]string `json:"notes,omitempty"`
 	// InUse is runtime-only: true when at least one child has the marker file.
 	// An empty but existing skills dir is still detected (needed when taking
@@ -61,19 +75,60 @@ type Adapter struct {
 }
 
 // Detect describes ordered candidate directories and the "in use" marker.
+//
+// Dirs are absolute (env templates allowed) and scanned in order; the first one
+// that exists is where links are created. ProjectDirs are relative to a project
+// root and SharedDirs are absolute directories the tool reads but does not own —
+// both exist so an adapter can describe the real layout of a tool instead of
+// being constrained to "one global skills dir".
 type Detect struct {
-	Dirs    []string `json:"dirs"`
-	Resolve string   `json:"resolve"`
-	Marker  string   `json:"marker"`
+	Dirs        []string `json:"dirs"`
+	ProjectDirs []string `json:"projectDirs,omitempty"`
+	SharedDirs  []string `json:"sharedDirs,omitempty"`
+	Resolve     string   `json:"resolve"`
+	Marker      string   `json:"marker"`
 }
 
 // Link declares how a skill enters the tool directory. Atomic is a tri-state
 // pointer: omitted defaults to true (safe), explicit false is rejected.
+//
+// ManifestMustBeReal records a tool that follows directory links but skips a
+// symlinked manifest — the link still works, the skill silently does not load,
+// which is worth a precheck warning rather than a surprise.
 type Link struct {
-	Preferred string   `json:"preferred"`
-	Fallback  []string `json:"fallback"`
-	EntryKind string   `json:"entryKind"`
-	Atomic    *bool    `json:"atomic,omitempty"`
+	Preferred          string   `json:"preferred"`
+	Fallback           []string `json:"fallback"`
+	EntryKind          string   `json:"entryKind"`
+	ManifestMustBeReal bool     `json:"manifestMustBeReal,omitempty"`
+	Atomic             *bool    `json:"atomic,omitempty"`
+}
+
+// Scan declares how a tool walks its skills directory. MaxDepth is how many
+// levels below the skills root the tool looks (1 = only direct children);
+// NestedSkill says whether a SKILL.md found deeper is an independent skill
+// ("independent", Codex) or just a resource inside one ("resource", the rest).
+// DedupeKey is the identity the tool uses when two roots offer the same skill.
+type Scan struct {
+	MaxDepth    int    `json:"maxDepth,omitempty"`
+	NestedSkill string `json:"nestedSkill,omitempty"`
+	DedupeKey   string `json:"dedupeKey,omitempty"`
+}
+
+// Scope declares the precedence model: scopes earlier in the list win when two
+// directories offer the same skill name. Most tools rank project over personal;
+// Claude Code is the documented exception and says so in its own adapter.
+type Scope struct {
+	Precedence []string `json:"precedence,omitempty"`
+}
+
+// Verified separates two claims that used to be conflated: that skillm's own
+// scan/link logic works against this directory (Adapter), and that the real
+// tool loaded the result (Tool, a date or ""). An adapter may ship with only the
+// first, but then the UI must not claim the tool really loads it.
+type Verified struct {
+	Adapter bool   `json:"adapter"`
+	Tool    string `json:"tool,omitempty"`
+	Note    string `json:"note,omitempty"`
 }
 
 // SkillSpec declares manifest and frontmatter expectations.
@@ -98,10 +153,16 @@ type Verify struct {
 	RequireParsableFrontmatter bool  `json:"requireParsableFrontmatter"`
 }
 
-// Disable declares the MVP stop mechanism.
+// Disable declares the per-tool stop mechanism. Mode is the mechanism, not a
+// promise: "unlink" is removing the projection (always available), "config" is
+// writing the tool's own switch and needs file/format/key to be actionable,
+// "unsupported" is the honest answer for a tool with no per-skill switch.
 type Disable struct {
-	Mode string `json:"mode"`
-	Note string `json:"note,omitempty"`
+	Mode   string `json:"mode"`
+	File   string `json:"file,omitempty"`
+	Format string `json:"format,omitempty"`
+	Key    string `json:"key,omitempty"`
+	Note   string `json:"note,omitempty"`
 }
 
 // UserDir is %LOCALAPPDATA%/skillm/adapters, where custom adapters live.
@@ -318,10 +379,30 @@ type Candidate struct {
 
 // Candidates reports why each detection path did or did not match.
 func (a *Adapter) Candidates() []Candidate {
-	out := make([]Candidate, 0, len(a.Detect.Dirs))
-	for _, raw := range a.Detect.Dirs {
+	return a.diagnose(a.Detect.Dirs)
+}
+
+// SharedCandidates diagnoses the directories this tool reads but does not own.
+// They are never where a projection is created; they exist to predict the
+// coupling "linking here also feeds three other tools".
+func (a *Adapter) SharedCandidates() []Candidate {
+	return a.diagnose(a.Detect.SharedDirs)
+}
+
+func (a *Adapter) diagnose(raws []string) []Candidate {
+	out := make([]Candidate, 0, len(raws))
+	for _, raw := range raws {
 		c := Candidate{Dir: raw}
-		p, err := util.Abs(expandPath(raw))
+		expanded := expandPath(raw)
+		// An unresolved %VAR% means the tool's home is not configured here. That
+		// is a different fix from "the directory is missing", and reporting it as
+		// missing sends the user hunting in the wrong place.
+		if v := unresolvedEnv(expanded); v != "" {
+			c.Error = "环境变量未设置: " + v
+			out = append(out, c)
+			continue
+		}
+		p, err := util.Abs(expanded)
 		if err != nil {
 			c.Error = err.Error()
 			out = append(out, c)
@@ -426,6 +507,24 @@ func normalize(a *Adapter) {
 	if a.Link.EntryKind == "" {
 		a.Link.EntryKind = "dir"
 	}
+	if a.Scan.MaxDepth == 0 {
+		a.Scan.MaxDepth = 1
+	}
+	if a.Scan.NestedSkill == "" {
+		a.Scan.NestedSkill = "resource"
+	}
+	if a.Scan.DedupeKey == "" {
+		a.Scan.DedupeKey = "path"
+	}
+	// Default precedence matches the majority of the tools in the matrix: a
+	// project skill beats a personal one with the same name. Claude Code inverts
+	// this deliberately, so the default must be declared, not assumed.
+	if len(a.Scope.Precedence) == 0 {
+		a.Scope.Precedence = []string{"enterprise", "project", "user"}
+	}
+	if a.Disable.Mode == "" {
+		a.Disable.Mode = "unlink"
+	}
 	if a.Verify.ReadBack == nil {
 		t := true
 		a.Verify.ReadBack = &t
@@ -433,9 +532,6 @@ func normalize(a *Adapter) {
 	if a.Link.Atomic == nil {
 		t := true
 		a.Link.Atomic = &t
-	}
-	if a.Disable.Mode == "" {
-		a.Disable.Mode = "unlink"
 	}
 	if len(a.Skill.Ignore) == 0 {
 		a.Skill.Ignore = []string{"BUILD_INFO.json", ".DS_Store", "Thumbs.db"}
@@ -497,6 +593,16 @@ func validate(a *Adapter) error {
 		if strings.ContainsAny(d, "\r\n") {
 			return codes.Errorf(codes.AdapterInvalid, "detect.dirs entry contains a newline")
 		}
+		// With an unresolved variable there is no value to judge, so only the
+		// checks that do not need it still apply: no absolute tail, no "..".
+		if v := unresolvedEnv(expandPath(d)); v != "" {
+			dir := strings.ReplaceAll(d, "\\", "/")
+			if !validProjectDir(strings.ReplaceAll(dir, "%"+v+"%", "x")) {
+				return codes.Errorf(codes.AdapterInvalid, "detect.dirs must not climb out of its root: %s", d)
+			}
+			clean = append(clean, dir)
+			continue
+		}
 		if unsafeDetectDir(d) {
 			return codes.Errorf(codes.AdapterInvalid, "detect.dirs points at a disallowed location: %s", d)
 		}
@@ -506,30 +612,143 @@ func validate(a *Adapter) error {
 		return codes.Errorf(codes.AdapterInvalid, "detect.dirs is required (one skills directory per line)")
 	}
 	a.Detect.Dirs = clean
-	if a.Link.Preferred != "junction" {
-		return codes.Errorf(codes.UnsupportedTool, "%s only supports junction, got %q", a.ID, a.Link.Preferred)
+	// A declared deployment mode is not the same as an implemented one: copy is
+	// accepted by the schema so real adapters can describe the tool accurately
+	// (Codex skips a symlinked manifest), and execution refuses it with its own
+	// message instead of pretending the adapter is invalid.
+	if !linkModeOK(a.Link.Preferred) {
+		return codes.Errorf(codes.AdapterInvalid, "%s link.preferred %q must be junction or copy", a.ID, a.Link.Preferred)
 	}
-	// Copy is forbidden by policy, so a fallback list may only name junction;
-	// atomic creation is mandatory to avoid half-created projections.
 	for _, fb := range a.Link.Fallback {
-		if fb != "junction" {
-			return codes.Errorf(codes.UnsupportedTool, "%s fallback %q is not supported", a.ID, fb)
+		if !linkModeOK(fb) {
+			return codes.Errorf(codes.AdapterInvalid, "%s link.fallback %q must be junction or copy", a.ID, fb)
 		}
 	}
 	if a.Link.Atomic != nil && !*a.Link.Atomic {
 		return codes.Errorf(codes.AdapterInvalid, "%s must declare link.atomic=true", a.ID)
-	}
-	switch a.Disable.Mode {
-	case "unlink":
-	default:
-		return codes.Errorf(codes.AdapterInvalid, "%s disable.mode %q is not supported", a.ID, a.Disable.Mode)
 	}
 	switch a.Detect.Resolve {
 	case "realpath", "none":
 	default:
 		return codes.Errorf(codes.AdapterInvalid, "%s detect.resolve %q is not supported", a.ID, a.Detect.Resolve)
 	}
+
+	// Project dirs are patterns relative to a project root. An absolute path or
+	// a ".." segment would let an adapter escape that root, so both are refused
+	// rather than silently normalised.
+	pdirs := make([]string, 0, len(a.Detect.ProjectDirs))
+	for _, d := range a.Detect.ProjectDirs {
+		d = strings.ReplaceAll(strings.TrimSpace(d), "\\", "/")
+		if d == "" {
+			continue
+		}
+		if strings.ContainsAny(d, "\r\n") {
+			return codes.Errorf(codes.AdapterInvalid, "detect.projectDirs entry contains a newline")
+		}
+		if !validProjectDir(d) {
+			return codes.Errorf(codes.AdapterInvalid,
+				"detect.projectDirs must be relative and stay inside the project root: %s", d)
+		}
+		pdirs = append(pdirs, d)
+	}
+	a.Detect.ProjectDirs = pdirs
+
+	sdirs := make([]string, 0, len(a.Detect.SharedDirs))
+	for _, d := range a.Detect.SharedDirs {
+		d = strings.TrimSpace(d)
+		if d == "" {
+			continue
+		}
+		// A value containing an env template is checked after expansion, which
+		// unsafeDetectDir already does; a literal one is checked here so the
+		// error names the field instead of failing later during probing.
+		if !strings.Contains(d, "%") && unsafeDetectDir(d) {
+			return codes.Errorf(codes.AdapterInvalid, "detect.sharedDirs points at a disallowed location: %s", d)
+		}
+		sdirs = append(sdirs, strings.ReplaceAll(d, "\\", "/"))
+	}
+	a.Detect.SharedDirs = sdirs
+
+	if a.Scan.MaxDepth < 1 || a.Scan.MaxDepth > 8 {
+		return codes.Errorf(codes.AdapterInvalid, "%s scan.maxDepth %d must be between 1 and 8", a.ID, a.Scan.MaxDepth)
+	}
+	switch a.Scan.NestedSkill {
+	case "independent", "resource":
+	default:
+		return codes.Errorf(codes.AdapterInvalid, "%s scan.nestedSkill %q must be independent or resource", a.ID, a.Scan.NestedSkill)
+	}
+	switch a.Scan.DedupeKey {
+	case "path", "name":
+	default:
+		return codes.Errorf(codes.AdapterInvalid, "%s scan.dedupeKey %q must be path or name", a.ID, a.Scan.DedupeKey)
+	}
+
+	seenScope := map[string]bool{}
+	scopes := make([]string, 0, len(a.Scope.Precedence))
+	for _, s := range a.Scope.Precedence {
+		s = strings.ToLower(strings.TrimSpace(s))
+		switch s {
+		case "enterprise", "user", "project":
+		default:
+			return codes.Errorf(codes.AdapterInvalid,
+				"%s scope.precedence entry %q must be enterprise, user or project", a.ID, s)
+		}
+		if seenScope[s] {
+			return codes.Errorf(codes.AdapterInvalid, "%s scope.precedence repeats %q", a.ID, s)
+		}
+		seenScope[s] = true
+		scopes = append(scopes, s)
+	}
+	a.Scope.Precedence = scopes
+
+	switch a.Disable.Mode {
+	case "unlink":
+	case "config":
+		// Without a target the mode is a promise nobody can keep, so the three
+		// fields that make it actionable are required together.
+		if a.Disable.File == "" || a.Disable.Format == "" || a.Disable.Key == "" {
+			return codes.Errorf(codes.AdapterInvalid,
+				"%s disable.mode=config needs disable.file, disable.format and disable.key", a.ID)
+		}
+		switch a.Disable.Format {
+		case "toml", "json":
+		default:
+			return codes.Errorf(codes.AdapterInvalid, "%s disable.format %q must be toml or json", a.ID, a.Disable.Format)
+		}
+	case "unsupported":
+	default:
+		return codes.Errorf(codes.AdapterInvalid, "%s disable.mode %q must be unlink, config or unsupported", a.ID, a.Disable.Mode)
+	}
+	// Verified.tool is a date or empty. A free-form string would let an adapter
+	// claim "tested" without saying when, which is the thing worth checking.
+	if v := a.Verified.Tool; v != "" {
+		if _, err := time.Parse("2006-01-02", v); err != nil {
+			return codes.Errorf(codes.AdapterInvalid, "%s verified.tool %q must be a YYYY-MM-DD date", a.ID, v)
+		}
+	}
 	return nil
+}
+
+// linkModeOK reports whether a deployment mode is part of the declared schema.
+func linkModeOK(m string) bool {
+	return m == "junction" || m == "copy"
+}
+
+// validProjectDir accepts only a relative path that cannot climb out of the
+// project root: no drive letter, no UNC prefix, no "..", no leading slash.
+func validProjectDir(d string) bool {
+	if strings.HasPrefix(d, "/") || strings.HasPrefix(d, "%") {
+		return false
+	}
+	if len(d) > 1 && d[1] == ':' {
+		return false
+	}
+	for _, seg := range strings.Split(d, "/") {
+		if seg == ".." {
+			return false
+		}
+	}
+	return true
 }
 
 // VerifyReadBack reports whether this adapter requires a content read-back

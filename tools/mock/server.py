@@ -28,6 +28,7 @@ MAP = {
     ("tool", "discover"): "discover.json",
     ("doctor",): "doctor.json",
     ("effective",): "effective.json",
+    ("matrix",): "matrix.json",
     ("repo", "info"): "repo.json",
     ("checkpoint", "list"): "cps.json",
 }

@@ -23,7 +23,7 @@
 go test ./...                    # 单元测试
 go vet ./...                     # 静态检查（CI 还会带 desktop,production 标签再跑一遍）
 gofmt -l .                       # 必须为空
-bash tools/e2e/e2e-contract.sh   # CLI 契约，187 项
+bash tools/e2e/e2e-contract.sh   # CLI 契约，194 项
 bash tools/e2e/e2e-fixes.sh      # 修复回归，12 项
 ```
 
@@ -42,6 +42,11 @@ bash tools/e2e/e2e-fixes.sh      # 修复回归，12 项
 ## 加一个工具适配器
 
 内置适配器是一份 JSON（`internal/adapter/data/*.json`），用户自定义的放在 `%LOCALAPPDATA%\skillm\adapters\`。字段含义见 `docs/技术方案.md`。**不要写机器绝对路径**：目录用 `%VAR%` 模板，`tools/mock` 与内置适配器都遵守这条，`mockdata_test.go` 会拦住开发机路径。
+
+写新适配器时必须遵守两条：
+
+- **`verified` 两级分开填。** `adapter` 表示「这份声明在我们的扫描/链接逻辑上跑通了」，`tool` 是「真实工具确实加载了结果的日期」。只验证了前半段就把后半段留空——把「已链接」写成「已生效」是这个项目最容易犯也最难发现的错。`verified.tool` 只接受 `YYYY-MM-DD`，写 `"tested"` 会被 schema 拒绝。
+- **声明一个字段不等于实现了它。** `projectDirs`、`disable.mode=config`、`link.preferred=copy` 都是「已声明、未执行」的字段：引擎必须在 `deferred` 里把它们说出来，而不是静默忽略。加这类字段时，同时改 `deferredByThisVersion` 与 `docs/cli.md` 的「未落实」说明。
 
 ## 改动的顺序
 
