@@ -49,7 +49,7 @@ func (e *Engine) PlanCancel(planID string) (*PlanCancelOut, error) {
 		}
 		removed++
 	}
-	e.Store.AppendLog(txnEvent{Event: "plan.cancel", Plan: planID, Removed: removed})
+	e.audit(txnEvent{Event: "plan.cancel", Plan: planID, Removed: removed})
 	return &PlanCancelOut{Cancelled: planID, Removed: removed}, nil
 }
 

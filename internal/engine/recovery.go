@@ -229,24 +229,56 @@ func (e *Engine) compactLogs() {
 	}
 }
 
-func (e *Engine) writeTxnEvent(ev txnEvent) {
-	e.Store.AppendLog(ev)
+// writeTxnEvent records one transaction audit line. A failure is not cosmetic:
+// recovery rebuilds in-flight transactions from these lines, so whoever calls
+// this decides whether the loss is fatal (before a write) or only costs an
+// audit record (after the write committed).
+func (e *Engine) writeTxnEvent(ev txnEvent) error {
+	if err := e.Store.AppendLog(ev); err != nil {
+		return errf(codes.State, "写事务日志失败：%v", err)
+	}
+	return nil
+}
+
+// audit records a post-commit audit line. By this point the filesystem change
+// has already been verified, so failing the command would report a failure for
+// work that actually succeeded; a warning is the honest signal.
+func (e *Engine) audit(ev txnEvent) {
+	if err := e.Store.AppendLog(ev); err != nil {
+		e.log("warn: 审计日志写入失败（本次改动已生效，恢复记录不完整）：" + err.Error())
+	}
+}
+
+// warnLog records a best-effort audit line for mid-transaction events. Losing
+// an op line narrows what recovery can explain, but the txn.start line already
+// marks the transaction as pending, so the safety net still holds.
+func (e *Engine) warnLog(ev txnEvent) {
+	if err := e.Store.AppendLog(ev); err != nil {
+		e.log("warn: 事务日志写入失败：" + err.Error())
+	}
 }
 
 // beginTxn records the start of a write transaction. The plan ID doubles as
 // the transaction ID so the persisted plan can always be found again.
-func (e *Engine) beginTxn(kind, planID string, total int) *txn {
+//
+// It returns an error because this is the one audit line whose loss breaks
+// recovery: without "txn.start" a crash mid-write leaves nothing for doctor to
+// find, and the next command would happily write on top of a half-applied
+// state. Failing here is strictly safer than proceeding.
+func (e *Engine) beginTxn(kind, planID string, total int) (*txn, error) {
 	t := &txn{e: e, id: planID, kind: kind, total: total}
-	e.writeTxnEvent(txnEvent{
+	if err := e.writeTxnEvent(txnEvent{
 		Event: "txn.start", Txn: t.id, Kind: kind,
 		Plan: planID, Total: total, At: util.Now(),
-	})
-	return t
+	}); err != nil {
+		return nil, err
+	}
+	return t, nil
 }
 
 // Op writes one per-op audit line and emits a progress event to the shell.
 func (t *txn) Op(index int, op model.WriteOp, phase string) {
-	t.e.writeTxnEvent(txnEvent{
+	t.e.warnLog(txnEvent{
 		Event: "txn.op", Txn: t.id, Index: index,
 		Total: t.total, Op: op.Op, Phase: phase, At: util.Now(),
 	})
@@ -255,13 +287,13 @@ func (t *txn) Op(index int, op model.WriteOp, phase string) {
 }
 
 func (t *txn) Done(checkpoint string) {
-	t.e.writeTxnEvent(txnEvent{
+	t.e.warnLog(txnEvent{
 		Event: "txn.done", Txn: t.id, Checkpoint: checkpoint, At: util.Now(),
 	})
 }
 
 func (t *txn) Abort(reason string) {
-	t.e.writeTxnEvent(txnEvent{
+	t.e.warnLog(txnEvent{
 		Event: "txn.abort", Txn: t.id, Reason: reason, At: util.Now(),
 	})
 }
@@ -421,7 +453,7 @@ func (e *Engine) failTxn(t *txn, done []model.WriteOp, stage string, cause error
 			return
 		}
 		pending = append(pending, index)
-		e.writeTxnEvent(txnEvent{
+		e.warnLog(txnEvent{
 			Event: "txn.undo", Txn: t.id, Index: index, At: util.Now(),
 		})
 	})
@@ -432,7 +464,7 @@ func (e *Engine) failTxn(t *txn, done []model.WriteOp, stage string, cause error
 	}
 	// Keep the transaction pending on purpose: the on-disk state is not back
 	// at the pre-transaction state and silently marking it done would drift.
-	e.writeTxnEvent(txnEvent{
+	e.warnLog(txnEvent{
 		Event: "txn.blocked", Txn: t.id, Reason: reason, At: util.Now(),
 	})
 	be := errf(codes.RecoveryPending, "%s；部分补偿失败，需 recover plan/apply", reason)
@@ -535,7 +567,10 @@ func (e *Engine) RecoveryApply(planID string) (*RecoveryApplyOut, error) {
 	}
 	defer lock.Release()
 
-	t := e.beginTxn("recovery", planID, len(plan.Ops))
+	t, err := e.beginTxn("recovery", planID, len(plan.Ops))
+	if err != nil {
+		return nil, err
+	}
 	done, execErr := wop.ExecuteTracked(plan.Ops, e.log, func(i, total int, op model.WriteOp, phase string) {
 		t.Op(i, op, phase)
 	})
@@ -561,12 +596,12 @@ func (e *Engine) RecoveryApply(planID string) (*RecoveryApplyOut, error) {
 		return nil, e.failTxn(t, done, "recover.saveCheckpoint", err)
 	}
 	origin := plan.Payload["txn"]
-	e.writeTxnEvent(txnEvent{Event: "txn.recovered", Txn: origin, By: planID, At: util.Now()})
+	e.warnLog(txnEvent{Event: "txn.recovered", Txn: origin, By: planID, At: util.Now()})
 	t.Done(cpID)
 	out.RecoveredTxn, out.Checkpoint = origin, cpID
 	out.Ops, out.Verified = len(plan.Ops), true
 	e.finishApply(planID, out, nil)
-	e.Store.AppendLog(txnEvent{Event: "recover.apply", Txn: origin, Checkpoint: cpID})
+	e.audit(txnEvent{Event: "recover.apply", Txn: origin, Checkpoint: cpID})
 	return out, nil
 }
 
@@ -593,7 +628,11 @@ func (e *Engine) RecoveryKeep(txnID string) (*RecoveryKeepOut, error) {
 		}
 		return &RecoveryKeepOut{KeptTxn: txnID, LockCleared: true, Note: "no pending transaction"}, nil
 	}
-	e.writeTxnEvent(txnEvent{Event: "txn.keep", Txn: txnID, Reason: "user chose to keep current state", At: util.Now()})
+	// txn.keep is what clears the pending marker, so it has to land: reporting
+	// "kept" while the line is missing would leave doctor blocking forever.
+	if err := e.writeTxnEvent(txnEvent{Event: "txn.keep", Txn: txnID, Reason: "user chose to keep current state", At: util.Now()}); err != nil {
+		return nil, err
+	}
 	if err := e.clearDeadLock(); err != nil {
 		return nil, err
 	}

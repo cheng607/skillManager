@@ -55,7 +55,9 @@ func (a *App) Exec(argv []string) (map[string]any, error) {
 		}
 	}
 	// A panic in one action must not take the window down with it: the core is
-	// now part of this process, so convert it into a normal error envelope.
+	// part of this process, so cli.Run recovers it and returns the usual error
+	// envelope instead. That guard lives in internal/cli (shared with the CLI
+	// and the web shell) rather than here, so all three hosts behave alike.
 	code := cli.Run(args, cli.Options{Out: &stdout, Err: &stderr, Emit: emit})
 
 	var result map[string]any

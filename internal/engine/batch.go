@@ -152,7 +152,7 @@ func (e *Engine) BatchApply(planID string) (*BatchApplyOut, error) {
 		if err := e.Store.SavePlan(plan); err != nil {
 			return nil, err
 		}
-		e.Store.AppendLog(txnEvent{
+		e.audit(txnEvent{
 			Event: "batch.partial", Plan: planID, Failed: failed, Remaining: len(remaining),
 		})
 		retryable := true
@@ -160,7 +160,7 @@ func (e *Engine) BatchApply(planID string) (*BatchApplyOut, error) {
 		out.Hint = "re-run batch apply with the same plan id to finish remaining items"
 		return out, nil
 	}
-	e.Store.AppendLog(txnEvent{
+	e.audit(txnEvent{
 		Event: "batch.apply", Plan: planID, Items: len(subIDs), Ops: len(plan.Ops),
 	})
 	e.finishApply(planID, out, nil)

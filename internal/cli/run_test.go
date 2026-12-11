@@ -404,3 +404,72 @@ func TestRunHelpCodesRendersRegistry(t *testing.T) {
 		}
 	})
 }
+
+// A panic must not escape the command layer: the desktop shell links this
+// package into its own process, so an unrecovered panic would close the window
+// and the web shell would only see a dead child. The contract after a panic is
+// the same as any other failure — one JSON line on stdout, exit 1, stack on
+// stderr where events normally go.
+func TestPanicBecomesAnErrorEnvelope(t *testing.T) {
+	var out, errb bytes.Buffer
+	code := runBuffered(Options{Out: &out, Err: &errb}, func(Options) int {
+		panic("boom")
+	})
+	if code != engine.ExitFailure {
+		t.Fatalf("退出码 %d，期望 %d", code, engine.ExitFailure)
+	}
+	res := decodeResult(t, out.String())
+	if ok, _ := res["ok"].(bool); ok {
+		t.Fatalf("panic 后不该报 ok:true：%v", res)
+	}
+	if got := errorCode(t, res); got != string(codes.Internal) {
+		t.Fatalf("错误码 %q，期望 %q", got, codes.Internal)
+	}
+	msg, _ := res["error"].(map[string]any)["msg"].(string)
+	if !strings.Contains(msg, "boom") {
+		t.Fatalf("错误信息应带上 panic 值，实际 %q", msg)
+	}
+	if !strings.Contains(errb.String(), "panic: boom") || !strings.Contains(errb.String(), "goroutine") {
+		t.Fatalf("stderr 应包含 panic 值与栈，实际 %q", errb.String())
+	}
+}
+
+// A panic that happens after the command already wrote its result must not
+// leave two lines behind: stdout is what every shell parses as one JSON object.
+func TestPanicAfterResultLeavesOneLine(t *testing.T) {
+	var out, errb bytes.Buffer
+	code := runBuffered(Options{Out: &out, Err: &errb}, func(o Options) int {
+		fmt.Fprintln(o.Out, `{"ok":true,"data":{"half":"written"}}`)
+		panic("boom after emit")
+	})
+	if code != engine.ExitFailure {
+		t.Fatalf("退出码 %d，期望 %d", code, engine.ExitFailure)
+	}
+	res := decodeResult(t, out.String())
+	if got := errorCode(t, res); got != string(codes.Internal) {
+		t.Fatalf("错误码 %q，期望 %q", got, codes.Internal)
+	}
+	if strings.Contains(out.String(), "half") {
+		t.Fatalf("panic 前的半截结果应被丢弃，实际 %q", out.String())
+	}
+}
+
+// A command that returns normally must keep its own exit code and output: the
+// guard wraps every call, so a bug there would rewrite the result of all 48
+// commands.
+func TestPanicGuardKeepsNormalResults(t *testing.T) {
+	var out, errb bytes.Buffer
+	code := runBuffered(Options{Out: &out, Err: &errb}, func(o Options) int {
+		fmt.Fprintln(o.Out, `{"ok":true,"data":{"kept":1}}`)
+		return 7
+	})
+	if code != 7 {
+		t.Fatalf("退出码 %d，期望 7", code)
+	}
+	if !strings.Contains(out.String(), `"kept"`) {
+		t.Fatalf("正常结果不该被丢弃，实际 %q", out.String())
+	}
+	if errb.Len() != 0 {
+		t.Fatalf("正常返回不该往 stderr 写东西：%q", errb.String())
+	}
+}

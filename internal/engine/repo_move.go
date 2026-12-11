@@ -260,7 +260,10 @@ func (e *Engine) RepoMoveApply(planID string, deleteOld bool) (*RepoMoveOut, []m
 			Note:     fmt.Sprintf("归档旧仓库 %q → %q", from, archiveOld),
 		})
 	}
-	t := e.beginTxn("repo.move", planID, len(ops))
+	t, err := e.beginTxn("repo.move", planID, len(ops))
+	if err != nil {
+		return nil, nil, err
+	}
 	applied := []model.WriteOp{}
 	fail := func(stage string, cause error) (*RepoMoveOut, []model.Warning, error) {
 		return nil, nil, e.failTxn(t, applied, stage, cause)
@@ -335,7 +338,7 @@ func (e *Engine) RepoMoveApply(planID string, deleteOld bool) (*RepoMoveOut, []m
 	out.OldRepo, out.OldRepoRemoved, out.OldRepoArchived = from, false, archiveOld
 	out.Undo = "checkpoint restore " + cpID + " → checkpoint apply"
 	e.finishApply(planID, out, warns)
-	e.Store.AppendLog(txnEvent{
+	e.audit(txnEvent{
 		Event: "repo.move.apply", ID: planID, From: from, To: to, Checkpoint: cpID,
 	})
 	return out, warns, nil

@@ -33,11 +33,18 @@ func uniqueTemp(path string) string {
 }
 
 // atomicWrite commits b to path via a private temp file, fsync and rename.
+//
+// The file fsync makes the *content* durable; syncDir makes the *rename* itself
+// durable, which is the part a crash can lose. Without it a power cut right
+// after the rename can leave the directory entry pointing at nothing, i.e. the
+// old file gone and the new one never linked — the one outcome this helper
+// exists to prevent.
 func atomicWrite(path string, b []byte) error {
 	mu := atomicWriteLock(path)
 	mu.Lock()
 	defer mu.Unlock()
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
 	tmp := uniqueTemp(path)
@@ -63,7 +70,7 @@ func atomicWrite(path string, b []byte) error {
 		_ = os.Remove(tmp)
 		return err
 	}
-	return nil
+	return syncDir(dir)
 }
 
 // LocalDir is %LOCALAPPDATA%/skillm, the machine-level state root.

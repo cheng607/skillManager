@@ -48,6 +48,25 @@ func TestConcurrentAtomicWritesStayWhole(t *testing.T) {
 	}
 }
 
+// A successful atomic write must also flush the directory entry, so the rename
+// itself survives a power cut and not just the file content. On Windows syncDir
+// is a documented no-op (NTFS journals the rename); elsewhere it fsyncs. Either
+// way the write must succeed and leave exactly the target file behind.
+func TestAtomicWriteSyncsParentDirectory(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "nested")
+	path := filepath.Join(dir, "config.json")
+	if err := WriteJSONAtomic(path, map[string]int{"schema": 1}); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 || entries[0].Name() != "config.json" {
+		t.Fatalf("目录里应只有目标文件，实际 %d 项", len(entries))
+	}
+}
+
 func repeat(s string, n int) string {
 	out := make([]byte, 0, len(s)*n)
 	for i := 0; i < n; i++ {

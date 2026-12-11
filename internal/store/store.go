@@ -4,6 +4,7 @@ package store
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -368,17 +369,28 @@ func (s *Store) ClearLockMetadata() error {
 	return nil
 }
 
-// AppendLog writes one NDJSON audit line, used for crash recovery.
-func (s *Store) AppendLog(v any) {
+// AppendLog writes one NDJSON audit line and reports the failure.
+//
+// The error is returned rather than swallowed because recovery rebuilds
+// in-flight transactions from these very lines: a lost "txn.start" means a
+// crash leaves no trace to recover from, so the caller must be able to abort
+// before it touches the filesystem. Callers that only lose an audit record
+// (events written after the write has committed) downgrade it to a warning.
+func (s *Store) AppendLog(v any) error {
 	b, err := json.Marshal(v)
 	if err != nil {
-		return
+		return fmt.Errorf("marshal audit event: %w", err)
 	}
 	f, err := os.OpenFile(filepath.Join(s.LogsDir, time.Now().Format("2006-01-02")+".log"),
 		os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
 	if err != nil {
-		return
+		return err
 	}
-	defer f.Close()
-	f.Write(append(b, '\n'))
+	if _, err := f.Write(append(b, '\n')); err != nil {
+		f.Close()
+		return err
+	}
+	// Closing an append handle is where a buffered write actually surfaces its
+	// error, so this one is checked too.
+	return f.Close()
 }

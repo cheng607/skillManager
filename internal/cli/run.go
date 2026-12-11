@@ -4,11 +4,13 @@
 package cli
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
+	"runtime/debug"
 	"strings"
 
 	"skillm/internal/codes"
@@ -30,6 +32,12 @@ type Options struct {
 
 // Run executes one command and returns the process exit code. It never calls
 // os.Exit, which is what lets the GUI host it in its own process.
+//
+// A panic inside a command is contained here rather than reaching the host:
+// the desktop shell links this package into its own process, so an unrecovered
+// panic would take the window down with it, and the web shell would only see a
+// dead child process. Converting it into the normal error envelope keeps every
+// caller on one contract — one JSON line on stdout, always.
 func Run(argv []string, opt Options) int {
 	if opt.Out == nil {
 		opt.Out = io.Discard
@@ -37,7 +45,54 @@ func Run(argv []string, opt Options) int {
 	if opt.Err == nil {
 		opt.Err = io.Discard
 	}
-	return runner{opt: opt}.run(argv)
+	return runBuffered(opt, func(o Options) int { return runner{opt: o}.run(argv) })
+}
+
+// runBuffered holds stdout until the command finishes, so a panic that happens
+// after a result was already written cannot leave two lines (or half a line) on
+// the stream every shell parses. Nothing streams on stdout — progress goes to
+// stderr — so buffering costs one result and buys the invariant.
+func runBuffered(opt Options, fn func(Options) int) int {
+	var buf bytes.Buffer
+	inner := opt
+	inner.Out = &buf
+	code, panicked := guardPanics(inner, fn)
+	if panicked != nil {
+		buf.Reset()
+		writePanic(opt, panicked)
+	}
+	_, _ = opt.Out.Write(buf.Bytes())
+	return code
+}
+
+// guardPanics runs one command and reports a panic instead of letting it
+// escape. It returns the panic value so the caller can replace whatever the
+// command had already written.
+func guardPanics(opt Options, fn func(Options) int) (code int, panicked any) {
+	defer func() {
+		if r := recover(); r != nil {
+			panicked = r
+			code = engine.ExitFailure
+		}
+	}()
+	return fn(opt), nil
+}
+
+// writePanic reports a caught panic: the stack to stderr (where a shell shows
+// it verbatim, and where it stays out of the JSON contract) and the ordinary
+// envelope to stdout.
+func writePanic(opt Options, panicked any) {
+	fmt.Fprintf(opt.Err, "panic: %v\n%s", panicked, debug.Stack())
+	res := model.Result{
+		OK: false,
+		Error: &model.ErrorInfo{
+			Code: codes.Internal,
+			Msg:  fmt.Sprintf("内部错误，命令已中止（%v）", panicked),
+		},
+	}
+	if b, err := json.Marshal(res); err == nil {
+		fmt.Fprintln(opt.Out, string(b))
+	}
 }
 
 type runner struct{ opt Options }

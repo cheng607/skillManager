@@ -673,7 +673,10 @@ func (e *Engine) SkillRemoveApply(planID string) (*SkillRemoveOut, error) {
 	if err := os.MkdirAll(filepath.Dir(plan.Ops[0].Target), 0o755); err != nil {
 		return nil, err
 	}
-	t := e.beginTxn("skill.remove", planID, len(plan.Ops))
+	t, err := e.beginTxn("skill.remove", planID, len(plan.Ops))
+	if err != nil {
+		return nil, err
+	}
 	done, execErr := wop.ExecuteTracked(plan.Ops, e.log, func(i, n int, op model.WriteOp, phase string) { t.Op(i, op, phase) })
 	fail := func(stage string, cause error) (*SkillRemoveOut, error) {
 		return nil, e.failTxn(t, done, stage, cause)

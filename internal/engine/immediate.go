@@ -71,7 +71,10 @@ func (e *Engine) applyImmediate(kind, summary string, build func(backupDir strin
 	if err := e.Store.SavePlan(plan); err != nil {
 		return "", err
 	}
-	t := e.beginTxn(kind, cpID, len(ops))
+	t, err := e.beginTxn(kind, cpID, len(ops))
+	if err != nil {
+		return "", err
+	}
 	done, execErr := wop.ExecuteTracked(ops, e.log, func(i, n int, op model.WriteOp, phase string) {
 		t.Op(i, op, phase)
 	})
@@ -101,7 +104,7 @@ func (e *Engine) applyImmediate(kind, summary string, build func(backupDir strin
 	if err := e.Store.DropPlan(cpID); err != nil {
 		e.log("warn: consumption of immediate plan failed: " + err.Error())
 	}
-	e.Store.AppendLog(txnEvent{Event: kind + ".apply", Checkpoint: cpID})
+	e.audit(txnEvent{Event: kind + ".apply", Checkpoint: cpID})
 	return cpID, nil
 }
 

@@ -158,9 +158,14 @@ func TestInverseOpsReversesOrder(t *testing.T) {
 func TestRecoveryStatusReadsAuditLog(t *testing.T) {
 	e, _ := testEngine(t)
 	at := time.Now().Format(time.RFC3339)
-	e.Store.AppendLog(txnEvent{Event: "txn.start", Txn: "t1", Kind: "bind", Plan: "p1", Total: 2, At: at})
-	e.Store.AppendLog(txnEvent{Event: "txn.op", Txn: "t1", Index: 0, Phase: "done", Op: "link.create", At: at})
-	e.Store.AppendLog(txnEvent{Event: "txn.op", Txn: "t1", Index: 1, Phase: "begin", Op: "link.create", At: at})
+	mustLog := func(ev txnEvent) {
+		if err := e.Store.AppendLog(ev); err != nil {
+			t.Fatalf("append audit line: %v", err)
+		}
+	}
+	mustLog(txnEvent{Event: "txn.start", Txn: "t1", Kind: "bind", Plan: "p1", Total: 2, At: at})
+	mustLog(txnEvent{Event: "txn.op", Txn: "t1", Index: 0, Phase: "done", Op: "link.create", At: at})
+	mustLog(txnEvent{Event: "txn.op", Txn: "t1", Index: 1, Phase: "begin", Op: "link.create", At: at})
 
 	st, err := e.RecoveryStatus()
 	if err != nil {
@@ -174,7 +179,7 @@ func TestRecoveryStatusReadsAuditLog(t *testing.T) {
 		t.Fatalf("wrong partial state: %+v", p)
 	}
 
-	e.Store.AppendLog(txnEvent{Event: "txn.keep", Txn: "t1", At: at})
+	mustLog(txnEvent{Event: "txn.keep", Txn: "t1", At: at})
 	st, _ = e.RecoveryStatus()
 	if st.Count != 0 {
 		t.Fatalf("terminal event did not clear pending state: %d", st.Count)
@@ -183,10 +188,12 @@ func TestRecoveryStatusReadsAuditLog(t *testing.T) {
 
 func TestGuardRecoveryBlocksWrites(t *testing.T) {
 	e, _ := testEngine(t)
-	e.Store.AppendLog(map[string]any{
+	if err := e.Store.AppendLog(map[string]any{
 		"event": "txn.start", "txn": "t2", "kind": "bind", "plan": "p2",
 		"total": 1, "at": time.Now().Format(time.RFC3339),
-	})
+	}); err != nil {
+		t.Fatalf("append audit line: %v", err)
+	}
 	err := e.guardRecovery()
 	if err == nil {
 		t.Fatal("expected pending recovery to block writes")
@@ -210,7 +217,10 @@ func TestFailTxnRollsBackAndDoesNotBlockLaterWrites(t *testing.T) {
 	if err != nil || len(done) != 2 {
 		t.Fatalf("setup execute: done=%d err=%v", len(done), err)
 	}
-	tx := e.beginTxn("test", "commit-failure", len(ops))
+	tx, err := e.beginTxn("test", "commit-failure", len(ops))
+	if err != nil {
+		t.Fatalf("begin txn: %v", err)
+	}
 	got := e.failTxn(tx, done, "saveLedger", errors.New("disk full"))
 	if got == nil || !strings.Contains(got.Error(), "disk full") {
 		t.Fatalf("want original commit error, got %v", got)

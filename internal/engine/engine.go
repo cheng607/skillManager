@@ -488,7 +488,10 @@ func (e *Engine) SkillAddApply(planID string) (*SkillAddOut, error) {
 	if err := e.guardRecovery(); err != nil {
 		return nil, err
 	}
-	t := e.beginTxn("skill.add", planID, len(plan.Ops))
+	t, err := e.beginTxn("skill.add", planID, len(plan.Ops))
+	if err != nil {
+		return nil, err
+	}
 	done, execErr := wop.ExecuteTracked(plan.Ops, e.log, func(i, n int, op model.WriteOp, phase string) { t.Op(i, op, phase) })
 	if execErr != nil {
 		return nil, e.failTxn(t, done, "skill.add.execute", execErr)
@@ -781,7 +784,10 @@ func (e *Engine) BindApply(planID string) (*BindApplyOut, []model.Warning, error
 	if err := e.guardRecovery(); err != nil {
 		return nil, nil, err
 	}
-	t := e.beginTxn("bind", planID, len(plan.Ops))
+	t, err := e.beginTxn("bind", planID, len(plan.Ops))
+	if err != nil {
+		return nil, nil, err
+	}
 
 	done, execErr := wop.ExecuteTracked(plan.Ops, e.log, func(i, n int, op model.WriteOp, phase string) { t.Op(i, op, phase) })
 	fail := func(stage string, cause error) (*BindApplyOut, []model.Warning, error) {
@@ -869,7 +875,7 @@ func (e *Engine) BindApply(planID string) (*BindApplyOut, []model.Warning, error
 	out.ReadBackHash = readBack
 	out.Junction = path
 	e.finishApply(planID, out, warnings)
-	e.Store.AppendLog(txnEvent{
+	e.audit(txnEvent{
 		Event: "bind.apply", ID: planID, Entry: entry.ID, Checkpoint: cpID,
 	})
 	return out, warnings, nil
@@ -963,7 +969,10 @@ func (e *Engine) UnbindApply(planID string) (*UnbindApplyOut, error) {
 	if err := e.guardRecovery(); err != nil {
 		return nil, err
 	}
-	t := e.beginTxn("unbind", planID, len(plan.Ops))
+	t, err := e.beginTxn("unbind", planID, len(plan.Ops))
+	if err != nil {
+		return nil, err
+	}
 	done, execErr := wop.ExecuteTracked(plan.Ops, e.log, func(i, n int, op model.WriteOp, phase string) { t.Op(i, op, phase) })
 	fail := func(stage string, cause error) (*UnbindApplyOut, error) {
 		return nil, e.failTxn(t, done, stage, cause)
@@ -1013,7 +1022,7 @@ func (e *Engine) UnbindApply(planID string) (*UnbindApplyOut, error) {
 	t.Done(cpID)
 	out.ID, out.Path, out.Checkpoint, out.Verified = id, path, cpID, true
 	e.finishApply(planID, out, nil)
-	e.Store.AppendLog(txnEvent{Event: "unbind.apply", ID: id, Checkpoint: cpID})
+	e.audit(txnEvent{Event: "unbind.apply", ID: id, Checkpoint: cpID})
 	return out, nil
 }
 
@@ -1293,7 +1302,10 @@ func (e *Engine) CheckpointApply(planID string) (*CheckpointApplyOut, error) {
 	if err := e.guardRecovery(); err != nil {
 		return nil, err
 	}
-	t := e.beginTxn("restore", planID, len(plan.Ops))
+	t, err := e.beginTxn("restore", planID, len(plan.Ops))
+	if err != nil {
+		return nil, err
+	}
 	done, execErr := wop.ExecuteTracked(plan.Ops, e.log, func(i, n int, op model.WriteOp, phase string) { t.Op(i, op, phase) })
 	fail := func(stage string, cause error) (*CheckpointApplyOut, error) {
 		return nil, e.failTxn(t, done, stage, cause)
@@ -1379,7 +1391,7 @@ func (e *Engine) CheckpointApply(planID string) (*CheckpointApplyOut, error) {
 	t.Done(newID)
 	out.RestoredFrom, out.Checkpoint, out.LedgerHash = cp.ID, newID, lh
 	e.finishApply(planID, out, nil)
-	e.Store.AppendLog(txnEvent{Event: "checkpoint.restore", From: cp.ID, Checkpoint: newID})
+	e.audit(txnEvent{Event: "checkpoint.restore", From: cp.ID, Checkpoint: newID})
 	return out, nil
 }
 
