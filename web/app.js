@@ -16,7 +16,7 @@ const UNGROUPED='未分组';
 const PALETTE=['#007AFF','#AF52DE','#30B0C7','#34C759','#FF9500','#FF2D55','#5856D6','#A2845E'];
 
 const state={page:'library',view:'grid',sort:'recent',sel:null,tab:'over',q:'',grp:null,flag:null,impMode:'copy',
-  modal:null,plan:null,scan:null,busy:false,repo:null,drawer:false,cp:null,upstream:null,progress:null,selected:new Set(),selectMode:false,adapterDir:'',discover:null,catalog:[],hidden:[],deck:null,grpOpen:true,eff:null,effTool:'',effFilter:'all',mx:null};
+  modal:null,plan:null,scan:null,busy:false,repo:null,drawer:false,cp:null,upstream:null,progress:null,selected:new Set(),selectMode:false,adapterDir:'',discover:null,catalog:[],hidden:[],deck:null,grpOpen:true,toolsOpen:true,viewsOpen:true,eff:null,effTool:'',effFilter:'all',mx:null};
 let DATA=[],GROUPS=[],TOOLS=[],CPS=[],REPORT={verify:{entries:[],ok:0,bad:0}};
 
 async function api(argv){
@@ -182,6 +182,13 @@ function renderSide(){
   // 分区标题「仓库」留在侧栏；三个分类（全部/启用/停用）搬去主区工具行，
   // 所以标题下面直接接「分组」这个子级，不再有那三行导航。
   const gOpen=state.grpOpen!==false;
+  // 工具 / 视图两段和「分组」用同一套行：同样 30px、同样 hover 才出箭头、
+  // 同样可折叠。它们本来只是 11px 标签，和 12.5px 的条目混在一列里像两套字。
+  const tOpen=state.toolsOpen!==false, vOpen=state.viewsOpen!==false;
+  const chev=`<svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.6 6.4l3.4 3.4 3.4-3.4"/></svg>`;
+  const secHead=(key,label,n,open)=>`<div class="srow grphead sechead${open?'':' folded'}" data-act="togglesec" data-sec="${key}" title="${open?'收起':'展开'}${label}列表">
+      <span class="hl"><span class="lbl">${label}</span>${chev}</span>
+      <span class="hr"><em>${n}</em></span></div>`;
   // 「仓库」这一行既是分区标题，也是「全部 skill」的入口。高亮只取决于
   // 「在仓库页还是进了某个分组」——启用/停用只是一个筛选，不该让这一行的
   // 字重和计数颜色跟着变，否则同一行在三种筛选下长相不一致。
@@ -212,24 +219,24 @@ function renderSide(){
     </div>
     <div class="ghint">把卡片拖进分组即可归类</div>
     </div></div>
-    <div class="h5">接入的工具<span><button data-page="tools">管理</button></span></div>
-    <div class="nav">
+    ${secHead('tools','工具',TOOLS.length,tOpen)}
+    <div class="foldbody${tOpen?'':' closed'}"><div class="foldin"><div class="nav">
       ${TOOLS.filter(t=>t.linked||t.status==='detected').map(t=>`<button class="navitem" data-page="tools">
         <span class="dot" style="background:${t.linked?'var(--accent-line)':'var(--warn)'}"></span>
         <span>${t.name}</span><span class="st">${t.linked?'已接入':'可用'}</span></button>`).join('')}
       ${TOOLS.some(t=>!t.linked&&t.status!=='detected')?`<button class="navitem" data-page="tools" title="适配器已在，但本机没有它们的技能目录">
         <span class="dot" style="background:var(--line-2)"></span>
         <span>其余 ${TOOLS.filter(t=>!t.linked&&t.status!=='detected').length} 个工具</span><span class="st">未找到目录</span></button>`:''}
-    </div>
-    <div class="h5">跨工具视图<span>生效 · 矩阵</span></div>
-    <div class="nav">
+    </div></div></div>
+    ${secHead('views','视图',2,vOpen)}
+    <div class="foldbody${vOpen?'':' closed'}"><div class="foldin"><div class="nav">
       <button class="navitem ${state.page==='effective'?'on':''}" data-page="effective" title="工具此刻真正会加载什么，以及没加载的原因">
         <svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M1.8 8S4.2 3.8 8 3.8 14.2 8 14.2 8 11.8 12.2 8 12.2 1.8 8 1.8 8z"/><circle cx="8" cy="8" r="1.7"/></svg>
         <span>生效视图</span><span class="st">${(state.eff?.summary?.effective)||0} 生效</span></button>
       <button class="navitem ${state.page==='matrix'?'on':''}" data-page="matrix" title="skill × 工具：一屏看完全部接入与缺口">
         <svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2" y="2.6" width="12" height="10.8" rx="1.6"/><path d="M2 6h12M6.4 2.6v10.8M11 2.6v10.8"/></svg>
         <span>矩阵</span><span class="st">${(state.mx?.tools?.length)||0} 工具</span></button>
-    </div>
+    </div></div></div>
     <div class="sfoot">
       <button class="btn sm" style="width:100%;justify-content:center" data-page="doctor">
         <span class="spill warn" style="width:5px;height:5px"></span>体检 · ${(REPORT.issues??REPORT.verify?.bad??0)} 项待处理
@@ -1128,6 +1135,12 @@ document.addEventListener('click',async e=>{
       state.grpOpen=!state.grpOpen;
       try{localStorage.setItem('skillm-grp-open',state.grpOpen?'1':'0');}catch(e){}
       render();break;
+    case 'togglesec':{
+      const k=el.dataset.sec==='views'?'viewsOpen':'toolsOpen';
+      state[k]=!state[k];
+      try{localStorage.setItem('skillm-'+el.dataset.sec+'-open',state[k]?'1':'0');}catch(e){}
+      render();break;
+    }
     case 'newgroup':state.modal={mode:'new',color:PALETTE[0],draft:'',err:''};render();break;
     case 'dogroupsave':{
       const name=($('#gname')?.value||'').trim();
@@ -1288,6 +1301,8 @@ if(_qs.get('view'))state.view=_qs.get('view');
 if(_qs.get('deck'))state.deck=_qs.get('deck');
 // 分组区的展开状态跟主题一样记在本地，重开窗口保持上次的选择
 try{if(localStorage.getItem('skillm-grp-open')==='0')state.grpOpen=false;}catch(e){}
+try{if(localStorage.getItem('skillm-tools-open')==='0')state.toolsOpen=false;}catch(e){}
+try{if(localStorage.getItem('skillm-views-open')==='0')state.viewsOpen=false;}catch(e){}
 
 /* 主题按钮只有一个：图标和 title 跟着当前主题走（浅色显示月亮，深色显示太阳）。 */
 function syncThemeUI(){

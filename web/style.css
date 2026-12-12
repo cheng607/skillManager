@@ -91,6 +91,20 @@ input,select{font:inherit;color:inherit}
 .h5 button{font-size:12px;color:var(--ink-3);font-weight:400;line-height:1;padding:2px 3px;border-radius:5px;transition:.14s var(--ease)}
 .h5 button:hover{color:var(--accent);background:rgba(0,113,227,.08)}
 
+/* ── 侧栏分区标题（工具 / 视图） ─────────────────────────────────────
+   侧栏是四段：仓库 → 分组 → 工具 → 视图。前两段本来就长得一样（30px 行、
+   12.5px 字、hover 才出箭头），后两段却还是 11px 的细体标签，和 12.5px 的
+   条目混在一列里像两套字；右侧「管理 / 生效 · 矩阵」又是第三种字号。
+
+   现在四段共用同一套行（复用 .grphead 的构造）：同样是 30px、同样 hover
+   才出折叠箭头、同样可折叠。差别只在内容——工具 / 视图的右侧是计数，分组
+   的右侧是「新建」。
+   区块之间仍是 16px，行与行之间 2px。 */
+.grphead.sechead{margin:16px 0 2px}
+/* 计数没有后续图标，不再需要给「+」留的 4px 右间距，右边缘才和 .navitem .st
+   对在同一条线上。 */
+.grphead.sechead .hr em{margin-right:0;max-width:none;font-size:10.5px}
+
 /* ── 侧栏分区行（仓库 / 分组） ───────────────────────────────────────
    这两行不是小标签，而是和分组项一样可以点的条目，所以统一成 30px 高的
    整宽行（和 .navitem 同高同圆角），不再用 h5 的 11px 细条 —— 原来只有
@@ -152,13 +166,17 @@ input,select{font:inherit;color:inherit}
 .navitem .c{margin-left:auto;font-size:11px;color:var(--ink-3);font-variant-numeric:tabular-nums}
 .navitem.on .c{color:var(--accent);opacity:.85}
 .navitem .dot{width:7px;height:7px;border-radius:50%;flex:none}
-.navitem .ico{width:14px;height:14px;flex:none;opacity:.72;color:var(--ink-2)}
+.navitem .ico{width:14px;height:14px;flex:none;opacity:.72;color:var(--ink-2);
+  /* 视图的图标比工具行的圆点宽一倍（14 vs 7），但两者共用同一列：左右各
+     负 3.5px，视觉居中不变、占位等于圆点宽，于是「生效视图」和「Codex CLI」
+     的文字落在同一条竖线上（以前差 3px）。 */
+  margin:0 -3.5px}
 .navitem.on .ico{opacity:1;color:var(--accent)}
 .navitem .st{margin-left:auto;font-size:10.5px;color:var(--ink-3)}
 
 /* ── 分组（用户自定义） ── */
 .navitem{position:relative}
-/* 父行文字从 10px 起（和「接入的工具」等小节标题同一条竖线），子项圆点在
+/* 父行文字从 10px 起（和「工具 / 视图」两个分区行同一条竖线），子项圆点在
    14px、文字再向右 15px —— 一眼能看出是「分组」下面的东西。 */
 .gnav{padding-left:14px}
 .gmore{position:absolute;right:5px;top:50%;transform:translateY(-50%);font-size:11px;letter-spacing:1px;color:var(--ink-3);
