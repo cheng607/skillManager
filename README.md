@@ -75,6 +75,12 @@ SkillM 把这些副本收敛成一个仓库。工具的 skill 目录里只放指
 irm https://raw.githubusercontent.com/cheng607/skillManager/main/tools/win/install.ps1 | iex
 ```
 
+`raw.githubusercontent.com` 打不开时换 CDN，内容相同：
+
+```powershell
+irm https://cdn.jsdelivr.net/gh/cheng607/skillManager@main/tools/win/install.ps1 | iex
+```
+
 脚本从 Release 取安装包，与 `SHA256SUMS.txt` 逐字节比对后才安装，默认装到 `%LOCALAPPDATA%\Programs\SkillM`。要给参数（指定版本、安装目录、只下载不安装）就先把脚本存下来再运行：
 
 ```powershell
