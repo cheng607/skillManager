@@ -72,6 +72,11 @@ input,select{font:inherit;color:inherit}
 /* ── 侧栏 ── */
 .side{width:248px;flex:none;background:#F7F7F9;border-right:1px solid var(--line);
   display:flex;flex-direction:column;overflow-y:auto;padding:14px 10px 10px}
+/* 侧栏是纵向 flex，窗口不够高时浏览器会把「可以变矮」的子项压扁：.srow 的
+   min-height 只有一行字（18px），于是 仓库 / 分组 被压到 18~19px，而 .nav 里
+   的子项因为父级撑住了内容高度仍是 30px —— 同一列里两种行高，看着就是「这两行
+   height 会变」。整列一律 flex:none，装不下就滚动，行高不参与分配。 */
+.side>*{flex:none}
 .repocard{border-radius:12px;background:var(--panel);box-shadow:0 0 0 .5px rgba(0,0,0,.05),0 1px 3px rgba(0,0,0,.05);
   padding:11px 12px;margin:0}
 .repocard .n{font-size:12.5px;font-weight:590;display:flex;align-items:center;gap:6px;position:relative;letter-spacing:-.01em}
@@ -98,9 +103,8 @@ input,select{font:inherit;color:inherit}
    左边 14px = 箭头的位置，但箭头是绝对定位的：它不占布局，所以「仓库」
    这一行不会凭空多出一格图标位。文字统一从 14px 起，和下面子项的圆点同
    一竖线，子项文字再缩进 15px 表示从属。 */
-.side .h5{padding-left:14px}
 .srow{position:relative;height:30px;width:100%;display:flex;align-items:center;gap:6px;
-  padding:0 10px 0 14px;border-radius:8px;font-size:12.5px;font-weight:540;
+  padding:0 10px;border-radius:8px;font-size:12.5px;font-weight:540;
   color:var(--ink-2);text-align:left;cursor:pointer;user-select:none;
   transition:.14s var(--ease)}
 .srow:hover{background:rgba(120,120,128,.12)}
@@ -120,11 +124,12 @@ input,select{font:inherit;color:inherit}
    展开高度用 grid-template-rows 0fr/1fr 过渡，比 max-height 猜数值稳。 */
 .grphead{margin:0 0 2px}
 .grphead .hl{display:flex;align-items:center;gap:6px;min-width:0}
-/* 11px 的箭头塞在 14px 的左侧内边距里：左边 1px 起，右边到 12px，
-   距文字 2px。用 top + margin-top 居中而不是 translateY，把 transform
-   留给旋转。 */
-.grphead .chev{position:absolute;left:1px;top:50%;margin-top:-5.5px;
-  width:11px;height:11px;color:var(--ink-3);opacity:0;
+/* 箭头跟在「分组」两个字右边——它原本就在这儿，挪到行首只是为了让 hover 出现时
+   不推字，代价是左边空出一格图标位。现在回到右侧：箭头在文档流里但 opacity:0，
+   文字左边的位置因此完全不受影响，右侧又本来就是一整片空白，出现时谁也不动。
+   用 margin-top 居中而不是 translateY，把 transform 留给旋转。 */
+.grphead .hl{gap:5px}
+.grphead .chev{width:11px;height:11px;flex:none;color:var(--ink-3);opacity:0;
   transition:opacity .14s var(--ease),transform .22s var(--ease)}
 .grphead:hover .chev{opacity:1;color:var(--ink-2)}
 .grphead.folded .chev{transform:rotate(-90deg)}
@@ -153,15 +158,15 @@ input,select{font:inherit;color:inherit}
 
 /* ── 分组（用户自定义） ── */
 .navitem{position:relative}
-/* 分组项的圆点和父行文字同一竖线（都在 14px），文字再缩进 15px 表示从属；
-   以前缩进 4px 是给箭头让位，箭头不占布局之后这个补偿就没必要了。 */
+/* 父行文字从 10px 起（和「接入的工具」等小节标题同一条竖线），子项圆点在
+   14px、文字再向右 15px —— 一眼能看出是「分组」下面的东西。 */
 .gnav{padding-left:14px}
 .gmore{position:absolute;right:5px;top:50%;transform:translateY(-50%);font-size:11px;letter-spacing:1px;color:var(--ink-3);
   opacity:0;padding:2px 4px;border-radius:5px;line-height:1;transition:.12s var(--ease)}
 .gnav:hover .gmore{opacity:1}
 .gmore:hover{color:var(--accent);background:rgba(0,113,227,.10);opacity:1}
 .gnav:hover .c{opacity:0}
-.ghint{font-size:10.5px;color:var(--ink-3);padding:6px 10px 0 14px;opacity:.8;transition:.15s;line-height:1.5}
+.ghint{font-size:10.5px;color:var(--ink-3);padding:6px 10px 0;opacity:.8;transition:.15s;line-height:1.5}
 .gchip{display:inline-flex;align-items:center;gap:5px;font-size:11px;line-height:1.45;color:var(--ink-2);max-width:104px;background:rgba(120,120,128,.08);padding:2px 7px;border-radius:6px}
 .gchip span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .gchip i,.gchip2 i{width:6px;height:6px;border-radius:50%;flex:none;background:var(--gc,var(--line-2))}

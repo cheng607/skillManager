@@ -196,7 +196,7 @@ function renderSide(){
       <span class="lbl">仓库</span><span class="c">${DATA.length}</span>
     </button>
     <div class="srow grphead${gOpen?'':' folded'}" data-act="togglegrp" title="${gOpen?'收起分组':'展开分组'}">
-      <span class="hl"><svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.6 6.4l3.4 3.4 3.4-3.4"/></svg><span class="lbl">分组</span></span>
+      <span class="hl"><span class="lbl">分组</span><svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.6 6.4l3.4 3.4 3.4-3.4"/></svg></span>
       <span class="hr">${!gOpen&&state.grp?`<em title="${esc(state.grp)}">${esc(state.grp)}</em>`:''}<button class="plus" data-act="newgroup" title="新建分组">+</button></span>
     </div>
     <div class="foldbody${gOpen?'':' closed'}"><div class="foldin">
