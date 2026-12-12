@@ -185,6 +185,12 @@ function renderSide(){
   // 工具 / 视图两段和「分组」用同一套行：同样 30px、同样 hover 才出箭头、
   // 同样可折叠。它们本来只是 11px 标签，和 12.5px 的条目混在一列里像两套字。
   const tOpen=state.toolsOpen!==false, vOpen=state.viewsOpen!==false;
+  // 四段的右侧一律是一个数：仓库 = skill 数、分组 = 分组数、工具 = 适配器数、
+  // 视图 = 2。以前分组行在收起时把「当前分组名」挤在这个位置上，于是四行里
+  // 只有它右边不是数字，还因为「+」占位比别的数字靠左 25px。
+  // 「未分组」是桶不是分组，不计数——仓库页副标题的「N 个分组」也是这么算的，
+  // 两处必须同口径。
+  const gCount=GROUPS.length;
   const chev=`<svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.6 6.4l3.4 3.4 3.4-3.4"/></svg>`;
   const secHead=(key,label,n,open)=>`<div class="srow grphead sechead${open?'':' folded'}" data-act="togglesec" data-sec="${key}" title="${open?'收起':'展开'}${label}列表">
       <span class="hl"><span class="lbl">${label}</span>${chev}</span>
@@ -204,7 +210,7 @@ function renderSide(){
     </button>
     <div class="srow grphead${gOpen?'':' folded'}" data-act="togglegrp" title="${gOpen?'收起分组':'展开分组'}">
       <span class="hl"><span class="lbl">分组</span><svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.6 6.4l3.4 3.4 3.4-3.4"/></svg></span>
-      <span class="hr">${!gOpen&&state.grp?`<em title="${esc(state.grp)}">${esc(state.grp)}</em>`:''}<button class="plus" data-act="newgroup" title="新建分组">+</button></span>
+      <span class="hr"><em>${gCount}</em><button class="plus" data-act="newgroup" title="新建分组">+</button></span>
     </div>
     <div class="foldbody${gOpen?'':' closed'}"><div class="foldin">
     <div class="nav">

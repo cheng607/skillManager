@@ -97,13 +97,9 @@ input,select{font:inherit;color:inherit}
    条目混在一列里像两套字；右侧「管理 / 生效 · 矩阵」又是第三种字号。
 
    现在四段共用同一套行（复用 .grphead 的构造）：同样是 30px、同样 hover
-   才出折叠箭头、同样可折叠。差别只在内容——工具 / 视图的右侧是计数，分组
-   的右侧是「新建」。
-   区块之间仍是 16px，行与行之间 2px。 */
-.grphead.sechead{margin:16px 0 2px}
-/* 计数没有后续图标，不再需要给「+」留的 4px 右间距，右边缘才和 .navitem .st
-   对在同一条线上。 */
-.grphead.sechead .hr em{margin-right:0;max-width:none;font-size:10.5px}
+   才出折叠箭头、同样可折叠，右侧同样只有一个计数（分组是「新建」按钮压在
+   计数上的 hover 动作）。
+   四段之间一律 18px（2px 行间距 + 16px 区块间距），行与行之间 2px。 */
 
 /* ── 侧栏分区行（仓库 / 分组） ───────────────────────────────────────
    这两行不是小标签，而是和分组项一样可以点的条目，所以统一成 30px 高的
@@ -130,13 +126,15 @@ input,select{font:inherit;color:inherit}
 .srow.sect.on{color:var(--ink);font-weight:590}
 .srow.sect.on .c{color:var(--accent)}
 
-/* ── 分组标题可折叠 ────────────────────────────────────────────────
-   箭头在行的最左边，但**只在 hover 时出现**（收起状态也一样，收起时靠
-   title 提示与行内高亮表达可点）。它是绝对定位的，不参与排版：所以常驻
-   状态下「分组」和「仓库」两个字都从同一条竖线起，左边不会空出一格。
-   右侧放动作图标，收起时把当前所在分组名补在图标左边，免得失去方位。
-   展开高度用 grid-template-rows 0fr/1fr 过渡，比 max-height 猜数值稳。 */
-.grphead{margin:0 0 2px}
+/* ── 分组 / 工具 / 视图的表头（三者都是可折叠的一段） ─────────────
+   箭头跟着文字右边，只在 hover 时出现；它是绝对定位之外的普通流内元素
+   （opacity:0），所以既不会推字，也不会在左边留出一格图标位。
+   展开高度用 grid-template-rows 0fr/1fr 过渡，比 max-height 猜数值稳。
+
+   四段之间必须一样远：以前 仓库→分组 只有 2px（两行都被当成同一条列表），
+   而 分组→工具、工具→视图 是 16px + 2px，于是四行看着疏密不一。现在三个
+   表头都带 margin-top:16px，四段一律 18px。 */
+.grphead{margin:16px 0 2px}
 .grphead .hl{display:flex;align-items:center;gap:6px;min-width:0}
 /* 箭头跟在「分组」两个字右边——它原本就在这儿，挪到行首只是为了让 hover 出现时
    不推字，代价是左边空出一格图标位。现在回到右侧：箭头在文档流里但 opacity:0，
@@ -148,11 +146,17 @@ input,select{font:inherit;color:inherit}
 .grphead:hover .chev{opacity:1;color:var(--ink-2)}
 .grphead.folded .chev{transform:rotate(-90deg)}
 .grphead .hr{display:flex;align-items:center;gap:2px;margin-left:auto;min-width:0;overflow:hidden}
-.grphead .hr em{font-style:normal;font-size:10.5px;font-weight:400;color:var(--ink-3);flex:0 1 auto;
-  min-width:0;max-width:96px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-right:4px}
-.grphead .plus{width:19px;height:19px;flex:none;display:flex;align-items:center;justify-content:center;
+/* 右侧只有一个数字，右边缘和 .srow .c / .navitem .st 都落在 227：以前「+」
+   在流里占了 19px，分组行的数字因此比别人靠左 25px，四行一眼看去没对齐。 */
+.grphead .hr em{font-style:normal;font-size:11px;font-weight:400;color:var(--ink-3);
+  font-variant-numeric:tabular-nums;margin-right:0;transition:opacity .14s var(--ease)}
+/* 「+」绝对定位压在计数上，hover 时计数淡出、按钮现身——和分组项的「···」
+   同一个套路，出现时不推字、不改变行的宽度。 */
+.grphead .plus{position:absolute;right:5px;top:50%;transform:translateY(-50%);
+  width:19px;height:19px;display:flex;align-items:center;justify-content:center;
   font-size:14px;line-height:1;color:var(--ink-3);border-radius:5px;opacity:0;
   transition:opacity .14s var(--ease),color .14s var(--ease),background .14s var(--ease)}
+.grphead:hover .hr em,.grphead .hr:focus-within em{opacity:0}
 .grphead:hover .plus,.grphead .plus:focus-visible{opacity:1}
 .grphead .plus:hover{color:var(--accent);background:rgba(0,113,227,.10)}
 .foldbody{display:grid;grid-template-rows:1fr;transition:grid-template-rows .26s var(--ease)}
