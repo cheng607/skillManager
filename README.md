@@ -67,6 +67,23 @@ SkillM 把这些副本收敛成一个仓库。工具的 skill 目录里只放指
 
 已发布的版本在 [Releases](https://github.com/cheng607/skillManager/releases) 页下载。也可以从源码构建，产出两个文件，按需要选择：
 
+### 一行命令安装（不触发 SmartScreen）
+
+浏览器下载会给 exe 写上「来自 Internet」标记（`Zone.Identifier`），SmartScreen 看到这个标记、又查不到该文件的信誉记录，就会拦一次。用 PowerShell 直接下载不会写这个标记——拦人的是「文件从哪来」，不是「文件是谁做的」：
+
+```powershell
+irm https://raw.githubusercontent.com/cheng607/skillManager/main/tools/win/install.ps1 | iex
+```
+
+脚本从 Release 取安装包，与 `SHA256SUMS.txt` 逐字节比对后才安装，默认装到 `%LOCALAPPDATA%\Programs\SkillM`。要给参数（指定版本、安装目录、只下载不安装）就先把脚本存下来再运行：
+
+```powershell
+.\install.ps1 -Version 0.3.0 -Dir 'D:\Apps\SkillM'
+.\install.ps1 -NoInstall        # 只下载并校验 SHA-256，不安装
+```
+
+脚本本身也没有签名，它的信任来源是校验和：下到的东西必须与发布页 `SHA256SUMS.txt` 里的值一致，不一致就删除、不安装。想自己复核可以 `Get-FileHash .\SkillM-Setup-*.exe -Algorithm SHA256` 再对照发布页。
+
 | 产物 | 用途 |
 |---|---|
 | `bin/SkillM-Setup-<版本>.exe` | 安装包，双击进入向导，装好自动登记到「设置 → 应用」 |
@@ -135,7 +152,7 @@ SkillM-Setup-<版本>.exe /S /D=D:\Apps\SkillM
 | 工具卡片显示「未找到目录」 | 点「配置路径」指定真实目录，或把适配器 JSON 放进 `%LOCALAPPDATA%\skillm\adapters\` |
 | 提示 `E_RECOVERY_PENDING` | 上次写入被强制中断，需显式选择回滚或保留，见[恢复流程](docs/cli.md#写入协议与恢复) |
 | 提示 `E_REPO_MISSING` | 配置中的仓库路径失效（盘符变化、目录被删）。重新初始化，或用 `repo move` 迁移 |
-| 首次运行弹出 SmartScreen 警告 | 程序未做代码签名，点「更多信息」后选择「仍要运行」 |
+| 首次运行弹出 SmartScreen 警告 | 程序未做代码签名。点「更多信息」→「仍要运行」，或先右键 exe → 属性 → 勾「解除锁定」；更省事的办法是改用上面的一行命令安装（命令行下载不带「来自 Internet」标记，不会弹） |
 
 ## 命令行
 
@@ -284,6 +301,7 @@ skillManager/
 | [docs/技术方案.md](docs/技术方案.md) | 仓库布局、链接模式、事务与检查点、错误码 |
 | [docs/交互设计.md](docs/交互设计.md) | 界面结构、视觉语言与响应式规则 |
 | [docs/cli.md](docs/cli.md) | 命令行参考与崩溃恢复流程 |
+| [docs/发布.md](docs/发布.md) | 发版流程（版本号、标签、原子推送）与安装包签名/SmartScreen 的处理 |
 | [docs/README.md](docs/README.md) | 文档索引与**术语表**（同一事物只用一个词） |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | 构建、测试、加命令与加适配器的步骤，代码约定 |
 | [SECURITY.md](SECURITY.md) | 漏洞报告渠道与威胁模型 |

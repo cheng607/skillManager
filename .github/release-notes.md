@@ -22,9 +22,23 @@ certutil -hashfile SkillM-Setup-{{VERSION}}.exe SHA256
 
 与 `SHA256SUMS.txt` 里的值比对。
 
-## 首次运行会被 SmartScreen 拦
+## 不想看到「Windows 已保护你的电脑」
 
-安装包没有代码签名，Windows 会提示「Windows 已保护你的电脑」。点「更多信息」→「仍要运行」。消掉这条提示需要代码签名证书，不在本版本的范围内。
+这条提示不是杀毒报警，是 SmartScreen 在说「这个文件我从浏览器下载而来、但没见过它」：浏览器给下载的文件写了「来自 Internet」标记，而未签名的程序又没有信誉记录。所以有几条不碰证书的路，按省事程度排：
+
+**一、用 PowerShell 直接下载安装**（不经过浏览器，不带「来自 Internet」标记，因此不弹）：
+
+```powershell
+irm https://raw.githubusercontent.com/cheng607/skillManager/main/tools/win/install.ps1 | iex
+```
+
+脚本会与下方的 `SHA256SUMS.txt` 逐字节比对，不一致就删除、不安装。要指定版本或目录就先把脚本存下来：`.\install.ps1 -Version {{VERSION}} -Dir 'D:\Apps\SkillM'`。
+
+**二、手动下载后解除锁定**：右键 exe → 属性 → 常规页底部勾「解除锁定」→ 确定。批量的话：`Get-ChildItem .\*.exe | Unblock-File`。
+
+**三、解压后运行**：从 zip 里解出来的文件通常不再带标记——但这条不稳（解压工具版本不同行为不同），前两条更可靠。
+
+程序没有代码签名，这是有意的取舍：签名证书对个人项目是一笔持续开销，而未签名 + 校验和能给出同等强度的完整性证明（校验和能查的是「文件没被改过」，证书才能查「谁做的」）。真要签名，[SignPath Foundation](https://signpath.org) 对开源项目免费，见 `docs/发布.md`。
 
 ## 运行要求
 
