@@ -73,7 +73,7 @@ input,select{font:inherit;color:inherit}
 .side{width:248px;flex:none;background:#F7F7F9;border-right:1px solid var(--line);
   display:flex;flex-direction:column;overflow-y:auto;padding:14px 10px 10px}
 .repocard{border-radius:12px;background:var(--panel);box-shadow:0 0 0 .5px rgba(0,0,0,.05),0 1px 3px rgba(0,0,0,.05);
-  padding:11px 12px;margin:0 2px 14px}
+  padding:11px 12px;margin:0 2px 0}
 .repocard .n{font-size:12.5px;font-weight:590;display:flex;align-items:center;gap:6px;position:relative;letter-spacing:-.01em}
 .repocard .n i{width:7px;height:7px;border-radius:2.5px;background:var(--accent);display:block;box-shadow:0 0 0 3px var(--accent-soft)}
 .repocard .p{font-family:var(--mono);font-size:10.5px;color:var(--ink-3);margin-top:5px;word-break:break-all;
@@ -89,7 +89,11 @@ input,select{font:inherit;color:inherit}
 /* ── 侧栏分区行（仓库 / 分组） ───────────────────────────────────────
    这两行不是小标签，而是和分组项一样可以点的条目，所以统一成 30px 高的
    整宽行（和 .navitem 同高同圆角），不再用 h5 的 11px 细条 —— 原来只有
-   22px 高，字挤在一条窄带里，看着像"点不动"的标题。 */
+   22px 高，字挤在一条窄带里，看着像"点不动"的标题。
+
+   间距只用一个尺度：相邻行 2px（视觉上是一条连续列表），区块之间 16px。
+   以前是 24 / 4 / 2 / 16 四种间距混着来，仓库行离上面的卡片远、离下面的
+   分组反而近，读起来既不像一组也不像两段。 */
 .srow{height:30px;width:100%;display:flex;align-items:center;gap:6px;
   padding:0 10px;border-radius:8px;font-size:12.5px;font-weight:540;
   color:var(--ink-2);text-align:left;cursor:pointer;user-select:none;
@@ -97,9 +101,12 @@ input,select{font:inherit;color:inherit}
 .srow:hover{background:rgba(120,120,128,.12)}
 .srow .lbl{flex:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .srow .c{margin-left:auto;font-size:11px;font-weight:400;color:var(--ink-3);font-variant-numeric:tabular-nums}
+/* 树形缩进：父行文字与子项文字左对齐，折叠箭头独自占最左边一列，
+   子项的圆点正好落在箭头下方 —— 一眼能看出谁是父、谁是子。 */
+.srow .tw{width:13px;flex:none}
 /* 「仓库」= 全部 skill：只加字重和蓝计数，不铺底色 —— 侧栏里铺一层灰会让
    它读成"选中项"，和下面的分组项抢视觉。 */
-.srow.sect{margin:10px 0 2px}
+.srow.sect{margin:16px 0 2px}
 .srow.sect.on{color:var(--ink);font-weight:590}
 .srow.sect.on .c{color:var(--accent)}
 
@@ -107,21 +114,28 @@ input,select{font:inherit;color:inherit}
    箭头跟在「分组」两个字右边（不是左边），收起时转 -90°；
    右侧放动作图标，收起时把当前所在分组名补在图标左边，免得失去方位。
    展开高度用 grid-template-rows 0fr/1fr 过渡，比 max-height 猜数值稳。 */
-.grphead{margin:2px 0}
-.grphead .hl{display:flex;align-items:center;gap:3px;min-width:0}
-.grphead .chev{width:13px;height:13px;flex:none;color:var(--ink-3);transition:transform .22s var(--ease)}
+.grphead{margin:0 0 2px}
+.grphead .hl{display:flex;align-items:center;gap:6px;min-width:0}
+/* 折叠箭头与「新建」只在 hover 时现身：它们不是内容，常驻等于在侧栏里
+   放两个干扰项。位置用宽度先占住（不是 display:none），出现时不会让字左右跳。 */
+.grphead .chev{width:13px;height:13px;flex:none;color:var(--ink-3);opacity:0;
+  transition:opacity .14s var(--ease),transform .22s var(--ease)}
+.grphead:hover .chev,.grphead.folded .chev{opacity:1}
 .grphead:hover .chev{color:var(--ink-2)}
+/* 收起时箭头必须一直可见——那是"下面藏着东西"的唯一线索。 */
 .grphead.folded .chev{transform:rotate(-90deg)}
 .grphead .hr{display:flex;align-items:center;gap:2px;margin-left:auto;min-width:0;overflow:hidden}
 .grphead .hr em{font-style:normal;font-size:10.5px;font-weight:400;color:var(--ink-3);flex:0 1 auto;
   min-width:0;max-width:96px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-right:4px}
 .grphead .plus{width:19px;height:19px;flex:none;display:flex;align-items:center;justify-content:center;
-  font-size:14px;line-height:1;color:var(--ink-3);border-radius:5px;transition:.14s var(--ease)}
+  font-size:14px;line-height:1;color:var(--ink-3);border-radius:5px;opacity:0;
+  transition:opacity .14s var(--ease),color .14s var(--ease),background .14s var(--ease)}
+.grphead:hover .plus,.grphead .plus:focus-visible{opacity:1}
 .grphead .plus:hover{color:var(--accent);background:rgba(0,113,227,.10)}
 .foldbody{display:grid;grid-template-rows:1fr;transition:grid-template-rows .26s var(--ease)}
 .foldbody.closed{grid-template-rows:0fr}
 .foldbody>.foldin{overflow:hidden;min-height:0}
-.nav{display:flex;flex-direction:column;gap:1px}
+.nav{display:flex;flex-direction:column;gap:2px}
 .navitem{height:30px;border-radius:8px;display:flex;align-items:center;gap:8px;padding:0 10px;font-size:12.5px;color:var(--ink);transition:.14s var(--ease);width:100%;text-align:left}
 .navitem:hover{background:rgba(120,120,128,.12)}
 .navitem.on{background:rgba(0,113,227,.12);color:var(--accent-2);font-weight:590}
@@ -135,6 +149,8 @@ input,select{font:inherit;color:inherit}
 
 /* ── 分组（用户自定义） ── */
 .navitem{position:relative}
+/* 分组项比工具项多缩进 4px：圆点落在父行箭头那一列，文字和「分组」对齐。 */
+.gnav{padding-left:14px}
 .gmore{position:absolute;right:5px;top:50%;transform:translateY(-50%);font-size:11px;letter-spacing:1px;color:var(--ink-3);
   opacity:0;padding:2px 4px;border-radius:5px;line-height:1;transition:.12s var(--ease)}
 .gnav:hover .gmore{opacity:1}
@@ -402,6 +418,10 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:none;box-s
 .mtx tbody tr:hover td:first-child{background:var(--soft)}
 .mxcorner{width:1%;white-space:nowrap;color:var(--ink-3);font-weight:400}
 .mtx th:first-child{box-shadow:1px 0 0 var(--line)}
+/* 列头即入口：点一下去那个工具的生效视图。hover 给一条底色，说明它能点。 */
+.mtx th.mxh{cursor:pointer}
+.mtx th.mxh:hover{background:rgba(120,120,128,.07)}
+.mtx th.mxh:hover .mxth{color:var(--accent)}
 .mxth{max-width:132px;overflow:hidden;text-overflow:ellipsis}
 .mth{font-weight:400;font-size:10.5px;color:var(--ink-3);margin-top:2px}
 .mth.ok{color:var(--ok)}
@@ -422,6 +442,47 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:none;box-s
 .mxlg{display:flex;align-items:center;gap:0}
 .mxlg .mxdot{margin-right:5px}
 .mxlg.nar{margin-left:auto}
+
+/* ── 生效视图：结论先行 ──────────────────────────────────────────
+   以前一进页面是三张大卡 + 两行说明 + 一条黄横幅，要滚过大半屏才看到第一行
+   数据。现在把「几个会加载 / 几个读不到 / 几个外部 / 共几个」压成一条计数
+   条，数字本身可点即筛选，紧接着是扫描目录和一行可展开的适配器声明。 */
+.statbar{display:flex;align-items:center;gap:6px;margin-top:14px;flex-wrap:wrap}
+/* 行内文字按钮（副标题里的「34 处未接入」、未安装适配器名字）：长得像文字，
+   但有 hover 与焦点环，不伪装成正文。 */
+.lnk{border:0;background:none;padding:0;font:inherit;color:var(--accent);cursor:pointer;border-radius:4px}
+.lnk:hover{text-decoration:underline}
+.lnk:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.stat{display:flex;align-items:baseline;gap:6px;padding:6px 11px;border-radius:9px;border:0;
+  background:rgba(120,120,128,.09);cursor:pointer;font-family:inherit;
+  transition:background .14s var(--ease),color .14s var(--ease)}
+.stat b{font-size:16px;font-weight:620;font-variant-numeric:tabular-nums;line-height:1.25}
+.stat b.ok{color:var(--ok)}
+.stat b.warn{color:var(--warn)}
+.stat span{font-size:11px;color:var(--ink-2)}
+.stat:hover{background:rgba(120,120,128,.16)}
+.stat.on{background:var(--accent)}
+.stat.on b,.stat.on b.ok,.stat.on b.warn,.stat.on span{color:#fff}
+.stat.ro{cursor:default}
+.stat.ro:hover{background:rgba(120,120,128,.09)}
+.statnote{margin-left:auto;font-size:11px;color:var(--ink-3)}
+
+.dirline{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;margin-top:12px;font-size:11px;color:var(--ink-3)}
+.dirline .k{flex:none;color:var(--ink-3)}
+.dirline .v{font-size:10.5px;color:var(--ink-2);word-break:break-all}
+.dirline .dn{flex:1 1 100%;color:var(--ink-3);line-height:1.6}
+
+/* 适配器声明：默认收起成一行，但仍把「未落实几项」留在收起态，
+   免得页面看起来比实际完整。 */
+.factbox{margin-top:10px;padding-top:9px;border-top:.5px solid var(--line);font-size:11px;color:var(--ink-3)}
+.factbox summary{display:flex;align-items:center;gap:7px;cursor:pointer;list-style:none;line-height:1.5}
+.factbox summary::-webkit-details-marker{display:none}
+.factbox .caret{width:11px;height:11px;flex:none;color:var(--ink-3);transition:transform .18s var(--ease)}
+.factbox[open] .caret{transform:rotate(90deg)}
+.factbox .fb-k{flex:none;color:var(--ink-2);font-weight:540}
+.factbox .fb-v{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink-3);min-width:0}
+.factbox .fb-w{flex:none;margin-left:auto;font-size:10.5px;color:var(--warn);font-weight:500}
+.factbox .fb-body{margin-top:9px}
 
 /* 生效视图的适配器事实条与「未落实」说明 */
 .facts{margin-top:10px;font-size:11px;color:var(--ink-3);line-height:1.7}

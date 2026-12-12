@@ -16,7 +16,7 @@ const UNGROUPED='未分组';
 const PALETTE=['#007AFF','#AF52DE','#30B0C7','#34C759','#FF9500','#FF2D55','#5856D6','#A2845E'];
 
 const state={page:'library',view:'grid',sort:'recent',sel:null,tab:'over',q:'',grp:null,flag:null,impMode:'copy',
-  modal:null,plan:null,scan:null,busy:false,repo:null,drawer:false,cp:null,upstream:null,progress:null,selected:new Set(),selectMode:false,adapterDir:'',discover:null,catalog:[],hidden:[],deck:null,grpOpen:true,eff:null,effTool:'',mx:null};
+  modal:null,plan:null,scan:null,busy:false,repo:null,drawer:false,cp:null,upstream:null,progress:null,selected:new Set(),selectMode:false,adapterDir:'',discover:null,catalog:[],hidden:[],deck:null,grpOpen:true,eff:null,effTool:'',effFilter:'all',mx:null};
 let DATA=[],GROUPS=[],TOOLS=[],CPS=[],REPORT={verify:{entries:[],ok:0,bad:0}};
 
 async function api(argv){
@@ -193,10 +193,10 @@ function renderSide(){
       <div class="s"><em>${DATA.length} 个</em><span>${((repo.bytes||0)/1024).toFixed(0)} KB</span><span>${repo.git?'git 已跟踪':'本地目录'}</span></div>
     </div>
     <button class="srow sect${allOn?' on':''}" data-act="allskills" title="显示仓库里全部 skill">
-      <span class="lbl">仓库</span><span class="c">${DATA.length}</span>
+      <span class="tw"></span><span class="lbl">仓库</span><span class="c">${DATA.length}</span>
     </button>
     <div class="srow grphead${gOpen?'':' folded'}" data-act="togglegrp" title="${gOpen?'收起分组':'展开分组'}">
-      <span class="hl"><span class="lbl">分组</span><svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.6 6.4l3.4 3.4 3.4-3.4"/></svg></span>
+      <span class="hl"><svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.6 6.4l3.4 3.4 3.4-3.4"/></svg><span class="lbl">分组</span></span>
       <span class="hr">${!gOpen&&state.grp?`<em title="${esc(state.grp)}">${esc(state.grp)}</em>`:''}<button class="plus" data-act="newgroup" title="新建分组">+</button></span>
     </div>
     <div class="foldbody${gOpen?'':' closed'}"><div class="foldin">
@@ -220,6 +220,9 @@ function renderSide(){
       ${TOOLS.some(t=>!t.linked&&t.status!=='detected')?`<button class="navitem" data-page="tools" title="适配器已在，但本机没有它们的技能目录">
         <span class="dot" style="background:var(--line-2)"></span>
         <span>其余 ${TOOLS.filter(t=>!t.linked&&t.status!=='detected').length} 个工具</span><span class="st">未找到目录</span></button>`:''}
+    </div>
+    <div class="h5">跨工具视图<span>生效 · 矩阵</span></div>
+    <div class="nav">
       <button class="navitem ${state.page==='effective'?'on':''}" data-page="effective" title="工具此刻真正会加载什么，以及没加载的原因">
         <svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M1.8 8S4.2 3.8 8 3.8 14.2 8 14.2 8 11.8 12.2 8 12.2 1.8 8 1.8 8z"/><circle cx="8" cy="8" r="1.7"/></svg>
         <span>生效视图</span><span class="st">${(state.eff?.summary?.effective)||0} 生效</span></button>
@@ -321,8 +324,12 @@ function viewLibrary(){
   // 也不改副标题——否则同一页在三种筛选下读起来像三个不同的页面。当前筛选由
   // 工具行的分段控件和「N 个结果」交代。
   const title=state.grp?state.grp:'仓库';
+  // 仓库首页也要对「谁没接入」负责：缺口数放在副标题里直接进矩阵。
+  // 生效视图与矩阵不是两个孤立页面，它们是这条副标题的展开。
+  const gapN=(state.eff?.summary?.notLoaded)||0;
   const sub=state.grp?`<span>${list.length} 个 skill</span>`
-    :`<span>${DATA.length} 个 skill</span><span class="sep"></span><span>${GROUPS.length} 个分组</span><span class="sep"></span><span>${TOOLS.filter(t=>t.linked).length} 个工具读同一目录</span>`;
+    :`<span>${DATA.length} 个 skill</span><span class="sep"></span><span>${GROUPS.length} 个分组</span><span class="sep"></span><span>${TOOLS.filter(t=>t.linked).length} 个工具读同一目录</span>`
+      +(gapN?`<span class="sep"></span><button class="lnk" data-page="matrix" title="打开矩阵看是哪些格没亮">${gapN} 处未接入</button>`:'');
   return `<div class="phead"><div><h1>${esc(title)}</h1><div class="sub">${sub}</div></div>
     <div class="pactions">
       <button class="btn ${state.selectMode?'pri':''}" data-act="batchtoggle">批量选择${state.selected.size?` · ${state.selected.size}`:''}</button>
@@ -544,20 +551,26 @@ function viewEffective(){
   }
 
   const c=t.counts||{};
-  const foreignNote=(c.foreign||0)?`共 ${c.visible||0} 个条目，其中 ${c.foreign} 个是外部内容`:`共 ${c.visible||0} 个条目，全部来自仓库`;
-  const stats=`<div class="grid cols3" style="margin-top:16px">
-    <div class="card flat" style="padding:18px"><div class="ti">会加载</div>
-      <div style="font-size:26px;font-weight:600;margin-top:6px;color:var(--ok)">${c.effective||0}</div><div class="ti">${foreignNote}</div></div>
-    <div class="card flat" style="padding:18px"><div class="ti">读不到</div>
-      <div style="font-size:26px;font-weight:600;margin-top:6px;color:${c.broken?'var(--warn)':'var(--ink)'}">${c.broken||0}</div>
-      <div class="ti">断链 · 缺 SKILL.md · frontmatter 不合法</div></div>
-    <div class="card flat" style="padding:18px"><div class="ti">未接入</div>
-      <div style="font-size:26px;font-weight:600;margin-top:6px">${c.notLoaded||0}</div><div class="ti">仓库里启用着，这个工具读不到</div></div>
+  // 数字先行：进页面先看到「会加载几个、坏几个、外部几个」，再决定要不要翻表。
+  // 数字本身就是筛选器——点一下只剩那一类，别让用户自己在几十行里找。
+  const f=state.effFilter||'all';
+  const stat=(k,n,label,tone)=>`<button class="stat${f===k?' on':''}" data-efffilter="${k}">
+    <b class="${tone||''}">${n}</b><span>${label}</span></button>`;
+  const stats=`<div class="statbar">
+    ${stat('all',c.visible||0,'全部')}
+    ${stat('effective',c.effective||0,'会加载','ok')}
+    ${stat('broken',c.broken||0,'读不到',c.broken?'warn':'')}
+    ${stat('foreign',c.foreign||0,'外部内容')}
+    <span class="statnote">另有 ${c.notLoaded||0} 个仓库里有、这个工具读不到，见下表</span>
   </div>`;
-  const dirLine=`<div class="kv2" style="margin-top:16px"><span>扫描目录</span><span class="mono" style="font-size:10.5px;word-break:break-all">${esc(t.skillsDir||'—')}</span></div>
-    ${(t.dirs||[]).filter(d=>d.note||d.readers).map(d=>`<div class="ti" style="margin-top:4px">${esc(d.note||'')}${d.readers&&!d.note?'　'+esc(d.readers.join('、'))+' 也会读到':''}</div>`).join('')}`;
+  const dirs=(t.dirs||[]).filter(d=>d.note||d.readers);
+  const dirLine=`<div class="dirline"><span class="k">扫描目录</span>
+    <span class="mono v">${esc(t.skillsDir||'—')}</span>
+    ${dirs.map(d=>`<span class="dn">${esc(d.note||(d.readers.join('、')+' 也会读到'))}</span>`).join('')}</div>`;
 
-  // 适配器的事实，不留给用户猜：它读多深、按什么去重、谁压谁、怎么停用、有没有实测过。
+  // 适配器的事实不留给用户猜：读多深、按什么去重、谁压谁、怎么停用、有没有实测过。
+  // 这些是「配置依据」而不是「结论」，收进可展开的一行；但声明了没落实的项必须
+  // 在收起状态就能看见条数——否则页面看起来比实际完整。
   const PNAME={enterprise:'企业',user:'个人',project:'项目'};
   const facts=[
     `扫描深度 ${t.maxDepth||1}`,
@@ -566,14 +579,20 @@ function viewEffective(){
     `部署 ${(t.modes||['junction']).join(' / ')}`,
     t.disableMode==='config'?'单点禁用：写工具配置':(t.disableMode==='unsupported'?'无单点禁用':'单点禁用：移除投影'),
     t.verified?.tool?`已实测加载 ${t.verified.tool}`:(t.verified?.adapter?'扫描已实测·加载未实测':'未实测')
-  ].join('　·　');
-  const factsLine=`<div class="facts">${esc(facts)}</div>`;
-  // 声明了但这个版本还没落实的东西，必须写在页面上，否则视图看起来比实际完整。
-  const deferred=(t.deferred||[]).length
-    ?`<div class="dnote"><b>本版本未落实</b>${(t.deferred||[]).map(x=>`<div>· ${esc(x)}</div>`).join('')}${t.verified?.note?`<div class="ti" style="margin-top:6px">适配器说明：${esc(t.verified.note)}</div>`:''}</div>`
-    :(t.verified?.note?`<div class="ti" style="margin-top:8px">适配器说明：${esc(t.verified.note)}</div>`:'');
+  ].join(' · ');
+  const dn=(t.deferred||[]).length;
+  const factbox=`<details class="factbox${dn?' wr':''}">
+    <summary><svg class="caret" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6.4 4.6l3.4 3.4-3.4 3.4"/></svg>
+      <span class="fb-k">适配器声明</span><span class="fb-v">${esc(facts)}</span>
+      ${dn?`<span class="fb-w">本版本未落实 ${dn} 项</span>`:''}</summary>
+    <div class="fb-body">
+      ${dn?`<div class="dnote"><b>本版本未落实</b>${(t.deferred||[]).map(x=>`<div>· ${esc(x)}</div>`).join('')}</div>`:''}
+      ${t.verified?.note?`<div class="ti" style="margin-top:8px">适配器说明：${esc(t.verified.note)}</div>`:''}
+    </div></details>`;
 
-  const rows=(t.entries||[]).map(en=>{
+  const all=t.entries||[];
+  const entries=all.filter(en=>f==='all'||en.status===f);
+  const rows=entries.map(en=>{
     const col=EFF_COLOR[en.status]||'var(--ink-3)';
     const evidence=en.target?('→ '+en.target):en.path;
     const note=en.reason||en.warn||(en.managed?'仓库内容 · 零副本':(en.status==='foreign'?'不受 skillm 管理':''));
@@ -594,11 +613,16 @@ function viewEffective(){
     <span class="ti">${esc(g.hint||'')}</span>
     <span><button class="btn sm" data-act="bindgap" data-skill="${esc(g.skill)}" data-tool="${esc(t.tool)}">接入</button></span></div>`).join('');
 
-  return head+notice+tabs+restLine+dirLine+factsLine+stats+deferred+
-    `<div class="h5" style="margin-top:20px">工具目录里有什么<span style="font-weight:400;color:var(--ink-3)">　会加载的、读不到的、以及不属于仓库的</span></div>`+
+  const emptyHint={effective:'这个工具一个都没加载到：仓库里的 skill 还没接进来。',
+    broken:'没有读不到的条目：目录里的每个条目都能解析。',
+    foreign:'没有外部内容：目录里的条目都来自仓库。',
+    all:'这个目录里还没有 skill。用下面的「接入」把仓库里的接进来。'}[f]||'这一类是空的。';
+
+  return head+notice+tabs+restLine+stats+dirLine+factbox+
+    `<div class="h5" style="margin-top:18px">工具目录里有什么<span>${all.length} 个条目${f==='all'?'':`，${entries.length} 个符合当前筛选`}</span></div>`+
     (rows?`<div class="rows eff"><div class="rowhead"><span></span><span>skill</span><span>状态</span><span>依据</span><span>说明</span><span></span></div>${rows}</div>`
-      :`<div class="empty">这个目录里还没有 skill。用下面的「接入」把仓库里的接进来。</div>`)+
-    `<div class="h5" style="margin-top:20px">仓库里有、这个工具读不到</div>`+
+      :`<div class="empty">${emptyHint}</div>`)+
+    `<div class="h5" style="margin-top:18px">仓库里有、这个工具读不到<span>${(t.notLoaded||[]).length} 个</span></div>`+
     (gaps?`<div class="rows gaps"><div class="rowhead"><span></span><span>skill</span><span>原因</span><span>怎么办</span><span></span></div>${gaps}</div>`
       :`<div class="ghint">${eff.repoReady?'没有缺口：仓库里启用的 skill 都已接入这个工具。':'仓库不可用，无法判断哪些 skill 还没接入。'}</div>`);
 }
@@ -635,10 +659,12 @@ function viewMatrix(){
     if(t.verified)return {cls:'plain',txt:'未实测',tip:'扫描与投影逻辑已验证，真实工具是否加载没有实测过'};
     return {cls:'plain',txt:'未验证',tip:'适配器未经验证，接入时会给出提示'};
   };
+  // 列头可点：矩阵回答「谁没亮」，点进去才回答「为什么没亮」。整列头做成跳转，
+  // 比在格子里藏一堆小链接干净。
   const headCells=tools.map(t=>{
     const m=mthOf(t);
-    return `<th class="${t.detected?'':'mxoff'}">
-      <div class="mxth" title="${esc(t.name||t.id)}">${esc(t.name||t.id)}</div>
+    return `<th class="${t.detected?'':'mxoff'} mxh" data-mxtool="${esc(t.id)}" title="${esc((t.name||t.id)+'：点开这个工具的生效视图')}">
+      <div class="mxth">${esc(t.name||t.id)}</div>
       <div class="mth ${m.cls}" title="${esc(m.tip)}">${m.txt}</div>
     </th>`;
   }).join('');
@@ -658,10 +684,29 @@ function viewMatrix(){
     return `<tr><td class="mxname"><span class="nm">${esc(r.skill)}</span>${flags.join('')}</td>${cells}</tr>`;
   }).join('');
 
+  // 摘要：先给结论，再给表。数字不参与筛选（矩阵的筛选维度是工具，不是状态），
+  // 所以做成只读的计数片，不做成按钮——看起来能点的东西点了没反应最伤。
+  const tally={effective:0,broken:0,foreign:0,missing:0,disabled:0,untracked:0};
+  rows.forEach(r=>(r.cells||[]).forEach(k=>{if(tally[k]!==undefined)tally[k]++;}));
+  const live=tools.filter(t=>t.detected).length;
+  const sumChip=(n,label,tone)=>`<span class="stat ro"><b class="${tone||''}">${n}</b><span>${label}</span></span>`;
+  // 行数会大于仓库里的 skill 数：只在某个工具目录里存在的条目也占一行（那正是
+  // 要暴露的重复）。差多少必须写出来，否则「19」和侧栏的「13」看着像两套账。
+  const onlyTool=rows.filter(r=>!r.inRepo).length;
+  const summary=`<div class="statbar">
+    ${sumChip(rows.length,'行'+(onlyTool?`，含 ${onlyTool} 个只在工具目录`:''))}
+    ${sumChip(tools.length,'个工具，'+live+' 个已安装')}
+    ${sumChip(tally.effective,'格生效','ok')}
+    ${sumChip(tally.broken,'格读不到',tally.broken?'warn':'')}
+    ${sumChip(tally.missing,'格未接入')}
+    ${sumChip(tally.foreign,'格外部')}
+    <span class="statnote">一个格 = 一个 skill 在一个工具里的状态</span>
+  </div>`;
+
   const legend=Object.keys(MX_CELL).filter(k=>k!=='unknown'&&k!=='untracked').map(k=>
     `<span class="mxlg"><span class="mxdot" style="background:${MX_CELL[k].color}"></span>${MX_CELL[k].label}</span>`).join('');
 
-  return head+notice+
+  return head+notice+summary+
     `<div class="mxwrap"><table class="mtx"><thead><tr><th class="mxcorner">skill</th>${headCells}</tr></thead><tbody>${body}</tbody></table></div>`+
     `<div class="mxlegend">${legend}<span class="mxlg nar">未安装的工具仍占一列：这个 skill 没在那里，也是一条信息</span></div>`;
 }
@@ -956,7 +1001,7 @@ async function confirmPlan(){
 document.addEventListener('click',async e=>{
   // 点弹层外的暗区关掉摊开的分组（别的弹层是流程性的，不随手关）
   if(e.target.classList.contains('mask')&&state.deck){state.deck=null;render();return;}
-  const el=e.target.closest('[data-page],[data-flag],[data-grp],[data-skill],[data-view],[data-act],[data-setgrp],[data-tab],[data-gmenu],[data-swatch],[data-cp],[data-pick],[data-filltool],[data-deck],[data-efftool]');
+  const el=e.target.closest('[data-page],[data-flag],[data-grp],[data-skill],[data-view],[data-act],[data-setgrp],[data-tab],[data-gmenu],[data-swatch],[data-cp],[data-pick],[data-filltool],[data-deck],[data-efftool],[data-efffilter],[data-mxtool]');
   if(!el)return;
   if(el.dataset.deck){state.deck=el.dataset.deck;state.sel=null;render();return;}
   if(el.dataset.pick){
@@ -972,7 +1017,12 @@ document.addEventListener('click',async e=>{
     render();return;
   }
   if(el.dataset.tab){state.tab=el.dataset.tab;render();return;}
-  if(el.dataset.efftool){state.effTool=el.dataset.efftool;render();return;}
+  if(el.dataset.efftool){state.effTool=el.dataset.efftool;state.effFilter='all';render();return;}
+  // 生效视图的数字片当筛选器用；切到别的工具时筛选要重置，否则会「换了个工具
+  // 还是只剩读不到的」，看着像工具坏了。
+  if(el.dataset.efffilter){state.effFilter=el.dataset.efffilter;render();return;}
+  // 矩阵列头 → 那个工具的生效视图。矩阵回答「谁没亮」，点进去才回答「为什么没亮」。
+  if(el.dataset.mxtool){state.effTool=el.dataset.mxtool;state.effFilter='all';state.page='effective';render();return;}
   if(el.dataset.setgrp){
     await run(['skill','set-group',state.sel,el.dataset.setgrp==='未分组'?'null':el.dataset.setgrp],'分组已更新');return;
   }
