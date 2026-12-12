@@ -193,7 +193,7 @@ function renderSide(){
       <div class="s"><em>${DATA.length} 个</em><span>${((repo.bytes||0)/1024).toFixed(0)} KB</span><span>${repo.git?'git 已跟踪':'本地目录'}</span></div>
     </div>
     <button class="srow sect${allOn?' on':''}" data-act="allskills" title="显示仓库里全部 skill">
-      <span class="tw"></span><span class="lbl">仓库</span><span class="c">${DATA.length}</span>
+      <span class="lbl">仓库</span><span class="c">${DATA.length}</span>
     </button>
     <div class="srow grphead${gOpen?'':' folded'}" data-act="togglegrp" title="${gOpen?'收起分组':'展开分组'}">
       <span class="hl"><svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.6 6.4l3.4 3.4 3.4-3.4"/></svg><span class="lbl">分组</span></span>

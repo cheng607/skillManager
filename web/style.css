@@ -73,7 +73,7 @@ input,select{font:inherit;color:inherit}
 .side{width:248px;flex:none;background:#F7F7F9;border-right:1px solid var(--line);
   display:flex;flex-direction:column;overflow-y:auto;padding:14px 10px 10px}
 .repocard{border-radius:12px;background:var(--panel);box-shadow:0 0 0 .5px rgba(0,0,0,.05),0 1px 3px rgba(0,0,0,.05);
-  padding:11px 12px;margin:0 2px 0}
+  padding:11px 12px;margin:0}
 .repocard .n{font-size:12.5px;font-weight:590;display:flex;align-items:center;gap:6px;position:relative;letter-spacing:-.01em}
 .repocard .n i{width:7px;height:7px;border-radius:2.5px;background:var(--accent);display:block;box-shadow:0 0 0 3px var(--accent-soft)}
 .repocard .p{font-family:var(--mono);font-size:10.5px;color:var(--ink-3);margin-top:5px;word-break:break-all;
@@ -93,17 +93,19 @@ input,select{font:inherit;color:inherit}
 
    间距只用一个尺度：相邻行 2px（视觉上是一条连续列表），区块之间 16px。
    以前是 24 / 4 / 2 / 16 四种间距混着来，仓库行离上面的卡片远、离下面的
-   分组反而近，读起来既不像一组也不像两段。 */
-.srow{height:30px;width:100%;display:flex;align-items:center;gap:6px;
-  padding:0 10px;border-radius:8px;font-size:12.5px;font-weight:540;
+   分组反而近，读起来既不像一组也不像两段。
+
+   左边 14px = 箭头的位置，但箭头是绝对定位的：它不占布局，所以「仓库」
+   这一行不会凭空多出一格图标位。文字统一从 14px 起，和下面子项的圆点同
+   一竖线，子项文字再缩进 15px 表示从属。 */
+.side .h5{padding-left:14px}
+.srow{position:relative;height:30px;width:100%;display:flex;align-items:center;gap:6px;
+  padding:0 10px 0 14px;border-radius:8px;font-size:12.5px;font-weight:540;
   color:var(--ink-2);text-align:left;cursor:pointer;user-select:none;
   transition:.14s var(--ease)}
 .srow:hover{background:rgba(120,120,128,.12)}
 .srow .lbl{flex:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .srow .c{margin-left:auto;font-size:11px;font-weight:400;color:var(--ink-3);font-variant-numeric:tabular-nums}
-/* 树形缩进：父行文字与子项文字左对齐，折叠箭头独自占最左边一列，
-   子项的圆点正好落在箭头下方 —— 一眼能看出谁是父、谁是子。 */
-.srow .tw{width:13px;flex:none}
 /* 「仓库」= 全部 skill：只加字重和蓝计数，不铺底色 —— 侧栏里铺一层灰会让
    它读成"选中项"，和下面的分组项抢视觉。 */
 .srow.sect{margin:16px 0 2px}
@@ -111,18 +113,20 @@ input,select{font:inherit;color:inherit}
 .srow.sect.on .c{color:var(--accent)}
 
 /* ── 分组标题可折叠 ────────────────────────────────────────────────
-   箭头跟在「分组」两个字右边（不是左边），收起时转 -90°；
+   箭头在行的最左边，但**只在 hover 时出现**（收起状态也一样，收起时靠
+   title 提示与行内高亮表达可点）。它是绝对定位的，不参与排版：所以常驻
+   状态下「分组」和「仓库」两个字都从同一条竖线起，左边不会空出一格。
    右侧放动作图标，收起时把当前所在分组名补在图标左边，免得失去方位。
    展开高度用 grid-template-rows 0fr/1fr 过渡，比 max-height 猜数值稳。 */
 .grphead{margin:0 0 2px}
 .grphead .hl{display:flex;align-items:center;gap:6px;min-width:0}
-/* 折叠箭头与「新建」只在 hover 时现身：它们不是内容，常驻等于在侧栏里
-   放两个干扰项。位置用宽度先占住（不是 display:none），出现时不会让字左右跳。 */
-.grphead .chev{width:13px;height:13px;flex:none;color:var(--ink-3);opacity:0;
+/* 11px 的箭头塞在 14px 的左侧内边距里：左边 1px 起，右边到 12px，
+   距文字 2px。用 top + margin-top 居中而不是 translateY，把 transform
+   留给旋转。 */
+.grphead .chev{position:absolute;left:1px;top:50%;margin-top:-5.5px;
+  width:11px;height:11px;color:var(--ink-3);opacity:0;
   transition:opacity .14s var(--ease),transform .22s var(--ease)}
-.grphead:hover .chev,.grphead.folded .chev{opacity:1}
-.grphead:hover .chev{color:var(--ink-2)}
-/* 收起时箭头必须一直可见——那是"下面藏着东西"的唯一线索。 */
+.grphead:hover .chev{opacity:1;color:var(--ink-2)}
 .grphead.folded .chev{transform:rotate(-90deg)}
 .grphead .hr{display:flex;align-items:center;gap:2px;margin-left:auto;min-width:0;overflow:hidden}
 .grphead .hr em{font-style:normal;font-size:10.5px;font-weight:400;color:var(--ink-3);flex:0 1 auto;
@@ -149,14 +153,15 @@ input,select{font:inherit;color:inherit}
 
 /* ── 分组（用户自定义） ── */
 .navitem{position:relative}
-/* 分组项比工具项多缩进 4px：圆点落在父行箭头那一列，文字和「分组」对齐。 */
+/* 分组项的圆点和父行文字同一竖线（都在 14px），文字再缩进 15px 表示从属；
+   以前缩进 4px 是给箭头让位，箭头不占布局之后这个补偿就没必要了。 */
 .gnav{padding-left:14px}
 .gmore{position:absolute;right:5px;top:50%;transform:translateY(-50%);font-size:11px;letter-spacing:1px;color:var(--ink-3);
   opacity:0;padding:2px 4px;border-radius:5px;line-height:1;transition:.12s var(--ease)}
 .gnav:hover .gmore{opacity:1}
 .gmore:hover{color:var(--accent);background:rgba(0,113,227,.10);opacity:1}
 .gnav:hover .c{opacity:0}
-.ghint{font-size:10.5px;color:var(--ink-3);padding:6px 10px 0;opacity:.8;transition:.15s;line-height:1.5}
+.ghint{font-size:10.5px;color:var(--ink-3);padding:6px 10px 0 14px;opacity:.8;transition:.15s;line-height:1.5}
 .gchip{display:inline-flex;align-items:center;gap:5px;font-size:11px;line-height:1.45;color:var(--ink-2);max-width:104px;background:rgba(120,120,128,.08);padding:2px 7px;border-radius:6px}
 .gchip span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .gchip i,.gchip2 i{width:6px;height:6px;border-radius:50%;flex:none;background:var(--gc,var(--line-2))}
