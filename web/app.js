@@ -16,7 +16,7 @@ const UNGROUPED='未分组';
 const PALETTE=['#007AFF','#AF52DE','#30B0C7','#34C759','#FF9500','#FF2D55','#5856D6','#A2845E'];
 
 const state={page:'library',view:'grid',sort:'recent',sel:null,tab:'over',q:'',grp:null,flag:null,impMode:'copy',
-  modal:null,plan:null,scan:null,busy:false,repo:null,drawer:false,cp:null,upstream:null,progress:null,selected:new Set(),selectMode:false,adapterDir:'',discover:null,catalog:[],hidden:[],deck:null,grpOpen:true,toolsOpen:true,viewsOpen:true,eff:null,effTool:'',effFilter:'all',mx:null};
+  modal:null,plan:null,scan:null,scanTool:'',skip:new Set(),busy:false,repo:null,drawer:false,cp:null,upstream:null,progress:null,selected:new Set(),selectMode:false,adapterDir:'',discover:null,catalog:[],hidden:[],deck:null,grpOpen:true,toolsOpen:true,viewsOpen:true,eff:null,effTool:'',effFilter:'all',mx:null};
 let DATA=[],GROUPS=[],TOOLS=[],CPS=[],REPORT={verify:{entries:[],ok:0,bad:0}};
 
 async function api(argv){
@@ -459,6 +459,37 @@ function viewTools(){
     </div>`;
 }
 
+/* 收编列表的一行：仓库已有同名时给逐文件差异，而不是一个「已在仓库」标签。
+   跳过是显式动作（保持原样：仓库不动、工具不动），且只在本次扫描里生效——
+   重新扫描会重新问一遍，不偷偷记住「以后都跳过」。 */
+function scanRow(i){
+  const skipped=state.skip.has(i.path),d=i.diff;
+  const tags=[];
+  if(i.junction)tags.push('<span class="tag">链接</span>');
+  if(i.inRepo)tags.push(`<span class="tag${d&&!d.same?' warn':''}">已在仓库${d&&d.same?' · 相同':''}</span>`);
+  let act;
+  if(i.junction)act='<span class="mini">链接条目只列不改，接入按原链接</span>';
+  else if(skipped)act=`<span class="mini">已跳过 · 保持原样</span><button class="btn sm ghost" data-act="unskipscan" data-path="${esc(i.path)}">撤销</button>`;
+  else if(i.inRepo&&d&&d.same)act=`<span class="mini">内容相同，收编不会改变任何东西</span><button class="btn sm ghost" data-act="skipscan" data-path="${esc(i.path)}" title="跳过：仓库与工具都不动">跳过</button>`;
+  else if(i.inRepo)act=`<button class="btn sm" data-act="adopt" data-replace="1" data-path="${esc(i.path)}" data-name="${esc(i.name)}" title="用工具目录里的这份替换仓库里的同名版本；旧版移入备份区，不删">用工具版替换</button>
+    <button class="btn sm ghost" data-act="skipscan" data-path="${esc(i.path)}" title="跳过：仓库与工具都不动">跳过</button>`;
+  else act=`<button class="btn sm" data-act="adopt" data-path="${esc(i.path)}" data-name="${esc(i.name)}" title="收编：移进仓库并就地接回这个工具">并入</button>
+    <button class="btn sm ghost" data-act="skipscan" data-path="${esc(i.path)}" title="跳过：仓库与工具都不动">跳过</button>`;
+  let diff='';
+  if(i.inRepo){
+    if(d&&d.same)diff=`<div class="sdiff">仓库已有一份完全相同的内容，并入只换位置</div>`;
+    else if(d)diff=`<div class="sdiff">仓库同名版与之相比：<b class="add">+${d.added}</b><b class="del">−${d.removed}</b><b class="mod">~${d.changed}</b>
+      ${d.files.length?`<span class="sf">${d.files.slice(0,4).map(f=>esc(f)).join(' · ')}</span>`:''}
+      <span class="sf">并入会用工具版替换，仓库版移入备份</span></div>`;
+    else diff=`<div class="sdiff">读不到两边内容，无法比较</div>`;
+  }else{
+    diff=`<div class="sdiff">仓库没有同名，并入后工具照常可用</div>`;
+  }
+  return `<div class="sitem${skipped?' skipped':''}"><div class="simp">
+      <span class="snm">${esc(i.name)}</span>${tags.join('')}<span class="spacer"></span>${act}</div>
+    <div class="smeta">${esc(i.path)}</div>${diff}</div>`;
+}
+
 function viewImport(){
   const scan=state.scan;
   return `<div class="phead"><div><h1>放入仓库</h1><div class="sub"><span>一份内容，所有工具共用</span></div></div></div>
@@ -471,7 +502,7 @@ function viewImport(){
         <button class="${state.impMode!=='move'?'on':''}" data-act="impmode" data-mode="copy">复制</button>
         <button class="${state.impMode==='move'?'on':''}" data-act="impmode" data-mode="move">移动</button>
       </div>
-      <div class="ti" style="margin-top:6px">${state.impMode==='move'?'源目录被移到仓库，之后只有一个位置':'源目录保留不动，仓库拿到一份内容快照（两处各一份）'}</div>
+      <div class="ti" style="margin-top:6px">${state.impMode==='move'?'源目录被移到仓库，只留一份内容；若它就在某个工具目录里，会就地留下链接':'源目录保留不动，仓库拿到一份内容快照（两处各一份）'}</div>
       <button class="btn pri sm" style="margin-top:10px" data-act="addfolder">预演放入</button></div>
     <div class="card flat" style="padding:18px"><div class="tt"><div class="nm">从 Git 克隆</div>
       <div class="ti">浅克隆到仓库，记录来源 commit 供上游比较</div></div>
@@ -488,11 +519,7 @@ function viewImport(){
   <div class="h5" style="margin-top:20px">从工具目录收编</div>
   <div class="card flat" style="padding:18px">
     <button class="btn sm" data-act="scan">扫描 ${esc((TOOLS.find(t=>t.status==='detected')||{}).name||'工具')} 技能目录</button>
-    ${scan?`<div style="margin-top:12px">${scan.items.length?scan.items.map(i=>`<div class="kv2" style="padding:6px 0">
-      <span>${esc(i.name)} ${i.junction?'<span class="tag">链接</span>':''}</span>
-      <span class="mono" style="font-size:10px">${esc(i.path)}</span>
-      ${i.inRepo?`<span class="tag">已在仓库</span>`:`<button class="btn sm" data-act="adopt" data-path="${esc(i.path)}" data-name="${esc(i.name)}">并入</button>`}
-      </div>`).join(''):`<div class="empty">这个目录里没有可收编的 skill</div>`}</div>`:`<div class="ghint" style="margin-top:8px">列出工具目录里已有、但仓库里还没有的 skill。</div>`}
+    ${scan?`<div style="margin-top:12px">${scan.items.length?`<div class="ghint" style="padding:0 0 6px">${scan.items.length} 项 · 仓库已有同名 ${scan.items.filter(i=>i.inRepo).length} 项 · 待决定 ${scan.items.filter(i=>!i.junction&&!state.skip.has(i.path)&&!(i.inRepo&&i.diff&&i.diff.same)).length} 项 · 差异按文件算（新增 / 删除 / 改动）</div>${scan.items.map(scanRow).join('')}`:`<div class="empty">这个目录里没有可收编的 skill</div>`}</div>`:`<div class="ghint" style="margin-top:8px">列出工具目录里的 skill：仓库已有同名的给逐文件差异，逐条决定并入或跳过。</div>`}
   </div>`;
 }
 
@@ -733,7 +760,7 @@ function viewHistory(){
         <span class="mono">${esc(at(c.at))}</span><span class="nm">${esc(c.summary)}</span>
         <span class="mini">${esc(c.action||'—')}</span><span class="mini">${c.ops}</span>
         <button class="btn sm" data-cp="${esc(c.id)}">看差异</button></div>`).join('')}</div>`
-      :`<div class="empty">还没有检查点。接入、断开或移出 skill 后会自动生成。</div>`}`;
+      :`<div class="empty">还没有检查点。接入、断开、移出 skill，或用工具目录里的版本替换同名 skill 后会自动生成。</div>`}`;
 }
 async function viewDrawer(){
   const s=DATA.find(x=>x.id===state.sel);
@@ -882,7 +909,7 @@ function viewModal(){
       ${(p.result.data?.ops||[]).map((o,i)=>`<div class="op"><span class="tag">${i+1}</span><div>
         <b>${esc(o.op)}</b><div class="mono" style="font-size:10px;word-break:break-all">${esc(o.path||'')}${o.target?` → ${esc(o.target)}`:''}</div>
         ${o.note?`<div class="ti">等价命令：${esc(o.note)}</div>`:''}</div></div>`).join('')||'<div class="empty">这条操作没有文件系统改动。</div>'}
-      <div class="kv2" style="margin-top:14px"><span>检查点</span><span>执行后自动生成，可恢复</span></div>
+      <div class="kv2" style="margin-top:14px"><span>检查点</span><span>${p.kind==='skill'?(p.argv.includes('--replace')?'替换会生成检查点，旧版留在备份区，可恢复':'不覆盖已有内容，不生成检查点'):'执行后自动生成，可恢复'}</span></div>
       ${state.progress?`<div id="progressBox" class="pgbox"></div>`:''}</div>
       <div class="sf"><button class="btn" data-act="cancelplan">${state.progress?.done?'关闭':'取消'}</button>
         ${state.progress?.done?'':`<button class="btn pri" data-act="confirmplan">确认执行</button>`}</div></div>`;
@@ -999,6 +1026,14 @@ async function confirmPlan(){
     // A partially failed batch keeps its plan id: leave the preview open so
     // the user can retry the remaining items.
     if(j.data?.retryable){state.progress.done=true;state.progress.lines.push('部分成功：可再次确认执行剩余项');paintProgress();return;}
+    // 收编一动，扫描列表和差异就过期了：重扫一次，别让已经并进去的那行还挂着「并入」。
+    if(state.scan&&state.scanTool){
+      try{state.scan=(await api(['tool','scan','--tool',state.scanTool])).data;}catch(e){state.scan=null;}
+    }
+    if(p.kind==='skill'&&j.data?.mode==='move'&&j.data?.skill){
+      if(j.data.linked)toast(`已并入 ${j.data.skill}，并在工具目录就地接回`);
+      else if(j.data.linkNote)toast(`已并入 ${j.data.skill}；未接回：${j.data.linkNote}`);
+    }
     // Close the preview on success. Leaving it open invites a second click on
     // an already-consumed plan (E_PLAN_STALE / exit code 3).
     state.plan=null;state.progress=null;render();return;
@@ -1266,12 +1301,23 @@ document.addEventListener('click',async e=>{
       await plan(argv,move?'收编（移动）文件夹':'复制文件夹进仓库','skill');break;
     }
     case 'scan':{
-      try{state.scan=(await api(['tool','scan','--tool',primaryTool()])).data;render();}
+      try{
+        const t=primaryTool();
+        state.scan=(await api(['tool','scan','--tool',t])).data;
+        state.scanTool=t;state.skip=new Set();render();
+      }
       catch(e){toast('扫描失败：'+e.message,true);}break;
     }
     case 'adopt':{
       const argv=['skill','add',el.dataset.path,'--move','--as',el.dataset.name];
-      await plan(argv,`并入 ${el.dataset.name}`,'skill');break;
+      if(el.dataset.replace)argv.push('--replace');
+      await plan(argv,el.dataset.replace?`用工具版替换 ${el.dataset.name}`:`并入 ${el.dataset.name}`,'skill');break;
+    }
+    case 'skipscan':{
+      state.skip.add(el.dataset.path);render();break;
+    }
+    case 'unskipscan':{
+      state.skip.delete(el.dataset.path);render();break;
     }
   }
 });

@@ -1,0 +1,34 @@
+{
+  "ok": true,
+  "planId": "20261212T193000-ab12cd",
+  "data": {
+    "summary": "替换仓库里的同名版本（旧版移入备份）并接回 WorkBuddy：doc-writer",
+    "planId": "20261212T193000-ab12cd",
+    "skill": "doc-writer",
+    "tool": "workbuddy",
+    "ops": [
+      {
+        "op": "dir.move",
+        "path": "D:/skills/doc-writer",
+        "target": "C:/Users/you/AppData/Local/skillm/backups/20261212T193000-ab12cd/replaced-doc-writer",
+        "note": "move \"D:/skills/doc-writer\" \"…/backups/…/replaced-doc-writer\"",
+        "precheck": { "targetNotExists": true }
+      },
+      {
+        "op": "dir.move",
+        "path": "D:/tools/workbuddy/skills/doc-writer",
+        "target": "D:/skills/doc-writer",
+        "note": "move \"D:/tools/workbuddy/skills/doc-writer\" \"D:/skills/doc-writer\"",
+        "precheck": { "targetNotExists": true }
+      },
+      {
+        "op": "link.create",
+        "path": "D:/tools/workbuddy/skills/doc-writer",
+        "target": "D:/skills/doc-writer",
+        "kind": "junction",
+        "note": "mklink /J \"D:/tools/workbuddy/skills/doc-writer\" \"D:/skills/doc-writer\"",
+        "precheck": { "notExists": true }
+      }
+    ]
+  }
+}

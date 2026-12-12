@@ -747,6 +747,11 @@ func (e *Engine) SkillApply(planID string) (any, error) {
 
 // ToolScan lists skill-looking directories inside a tool's skills dir and
 // marks which ones already exist in the repo. Used by the 收编 entry.
+//
+// When the repo already has a skill of the same name, the item carries a file
+// level diff instead of a bare "已在仓库" tag: 并入 overwrites nothing (the repo
+// copy is the surviving one), so the user has to see what that decision throws
+// away before clicking.
 func (e *Engine) ToolScan(tool string) (*ToolScanOut, error) {
 	a, err := e.loadTool(tool)
 	if err != nil {
@@ -770,7 +775,8 @@ func (e *Engine) ToolScan(tool string) (*ToolScanOut, error) {
 		if _, err := os.Stat(filepath.Join(dir, a.Skill.Manifest)); err != nil {
 			continue
 		}
-		_, inRepoErr := os.Stat(filepath.Join(p, name))
+		repoDir := filepath.Join(p, name)
+		_, inRepoErr := os.Stat(repoDir)
 		link := wop.IsJunction(dir)
 		item := ScanItem{
 			Name: name, Path: dir,
@@ -779,7 +785,62 @@ func (e *Engine) ToolScan(tool string) (*ToolScanOut, error) {
 		if link {
 			item.Target, _ = wop.ReadTarget(dir)
 		}
+		if item.InRepo {
+			item.RepoPath = repoDir
+			item.Diff = diffTrees(dir, repoDir, a.Skill.Ignore)
+		}
 		items = append(items, item)
 	}
 	return &ToolScanOut{Tool: tool, SkillsDir: a.SkillsDir, Items: items}, nil
+}
+
+// diffTrees compares the tool-directory copy against the repo copy with the
+// adapter's ignore list, so volatile files (workbuddy's BUILD_INFO.json) do not
+// show up as differences on every scan. A read failure degrades to no diff
+// rather than hiding the row: the scan is a listing first, a diff second.
+func diffTrees(toolDir, repoDir string, ignore []string) *ScanDiff {
+	toolTree, err := hash.Tree(toolDir, ignore)
+	if err != nil {
+		return nil
+	}
+	repoTree, err := hash.Tree(repoDir, ignore)
+	if err != nil {
+		return nil
+	}
+	d := &ScanDiff{Files: []string{}}
+	// Sorted iteration keeps the sample list stable between scans; map order
+	// would make the same difference look like a new one every time.
+	keys := make([]string, 0, len(toolTree)+len(repoTree))
+	for k := range toolTree {
+		keys = append(keys, k)
+	}
+	for k := range repoTree {
+		if _, dup := toolTree[k]; !dup {
+			keys = append(keys, k)
+		}
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		h, inTool := toolTree[k]
+		r, inRepo := repoTree[k]
+		mark := ""
+		switch {
+		case inTool && !inRepo:
+			mark = "+"
+			d.Added++
+		case !inTool && inRepo:
+			mark = "-"
+			d.Removed++
+		case h != r:
+			mark = "~"
+			d.Changed++
+		default:
+			continue
+		}
+		if len(d.Files) < 6 {
+			d.Files = append(d.Files, mark+" "+k)
+		}
+	}
+	d.Same = d.Added == 0 && d.Removed == 0 && d.Changed == 0
+	return d
 }

@@ -52,6 +52,10 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             payload = {"ok": True, "data": {"status": "detected", "file": "mock-adapter.json"}}
         else:
             name = MAP.get(tuple(argv))
+            if not name and argv[:2] == ["tool", "scan"]:
+                name = "scan.json"  # 扫描带 --tool 参数，按前缀映射
+            if not name and argv[:2] == ["skill", "add"]:
+                name = "plan-adopt.json"  # 收编预演，路径在 argv 里，只能按前缀认
             if not name:
                 payload = {"ok": False, "error": {"code": "E_MOCK", "msg": "no mock for " + " ".join(argv)}}
             else:

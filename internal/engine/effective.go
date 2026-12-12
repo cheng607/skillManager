@@ -223,7 +223,7 @@ func deferredByThisVersion(a *adapter.Adapter) []string {
 	}
 	for _, m := range append([]string{a.Link.Preferred}, a.Link.Fallback...) {
 		if m == "copy" {
-			out = append(out, "copy 部署尚未实现：现在只会建链接，需要同步的副本走 sync（未上线）")
+			out = append(out, "copy 部署尚未实现：现在只会建链接，要求副本的工具按「不支持接入」处理")
 			break
 		}
 	}

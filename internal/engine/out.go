@@ -124,6 +124,15 @@ type SkillAddOut struct {
 	From   string `json:"from"`
 	Source string `json:"source"`
 	Mode   string `json:"mode"`
+	// Linked reports that 收编 also rebuilt the projection into the tool the
+	// folder came from. LinkNote explains, in Chinese, why it did not.
+	Linked     bool   `json:"linked"`
+	LinkPath   string `json:"linkPath,omitempty"`
+	LinkNote   string `json:"linkNote,omitempty"`
+	ReplacedTo string `json:"replacedTo,omitempty"`
+	// Checkpoint is set only when 并入 replaced a same-name skill, because
+	// that is the only import that overwrites content.
+	Checkpoint string `json:"checkpoint,omitempty"`
 }
 
 // SkillRemoveOut is the answer to `skill remove --yes`.
@@ -225,13 +234,25 @@ type ToolListOut struct {
 	Hidden []HiddenToolRow `json:"hidden"`
 }
 
+// ScanDiff is the content difference between a tool-dir skill and the repo's
+// copy of the same name. Same is true when nothing would change on 并入.
+type ScanDiff struct {
+	Same    bool     `json:"same"`
+	Added   int      `json:"added"`
+	Removed int      `json:"removed"`
+	Changed int      `json:"changed"`
+	Files   []string `json:"files"` // samples: "+ a.md" / "- b.md" / "~ c.md"
+}
+
 // ScanItem is one skill-looking directory inside a tool's skills dir.
 type ScanItem struct {
-	Name     string `json:"name"`
-	Path     string `json:"path"`
-	InRepo   bool   `json:"inRepo"`
-	Junction bool   `json:"junction"`
-	Target   string `json:"target"`
+	Name     string    `json:"name"`
+	Path     string    `json:"path"`
+	InRepo   bool      `json:"inRepo"`
+	Junction bool      `json:"junction"`
+	Target   string    `json:"target"`
+	RepoPath string    `json:"repoPath,omitempty"`
+	Diff     *ScanDiff `json:"diff,omitempty"`
 }
 
 // ToolScanOut is the answer to `tool scan`.

@@ -321,7 +321,7 @@ func errorInfo(err error) *model.ErrorInfo {
 
 // boolFlags take no value; every other recognized flag expects one.
 var boolFlags = map[string]bool{
-	"--json": true, "--move": true, "--force": true, "--delete-old": true,
+	"--json": true, "--move": true, "--replace": true, "--force": true, "--delete-old": true,
 	"--git": true, "--dry-run": true, "--yes": true, "--help": true,
 	"--here": true, "--version": true,
 }

@@ -398,6 +398,23 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:none;box-s
 .cdesc{font-size:12px;color:var(--ink-2);line-height:1.55;margin:0;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:37px}
 .tags{display:flex;gap:5px;flex-wrap:wrap}
 .tag{font-size:11px;color:var(--ink-2);background:rgba(120,120,128,.09);padding:2px 7px;border-radius:6px;line-height:1.45}
+.tag.warn{color:var(--warn-ink);background:var(--warn-soft)}
+
+/* 收编列表：一行一个待决定项，差异单独占一行——差异是给人做决定的，
+   不塞进名字那一行去挤按钮。 */
+.sitem{display:flex;flex-direction:column;gap:2px;padding:9px 0;border-top:1px solid var(--line)}
+.sitem:first-of-type{border-top:0;padding-top:2px}
+.sitem.skipped{opacity:.55}
+.simp{display:flex;align-items:center;gap:6px;min-width:0;flex-wrap:wrap}
+.simp .spacer{flex:1;min-width:8px}
+.snm{font-size:12.5px;font-weight:560;letter-spacing:-.012em}
+.smeta{font-size:10.5px;color:var(--ink-3);font-family:var(--mono);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.5}
+.sdiff{font-size:11px;color:var(--ink-2);line-height:1.5;display:flex;gap:9px;flex-wrap:wrap;align-items:baseline}
+.sdiff b{font-weight:600;font-variant-numeric:tabular-nums;font-size:11px}
+.sdiff b.add{color:var(--ok-ink)}
+.sdiff b.del{color:var(--err)}
+.sdiff b.mod{color:var(--warn-ink)}
+.sdiff .sf{font-family:var(--mono);font-size:10.5px;color:var(--ink-3)}
 .cfoot{display:flex;align-items:center;gap:8px;font-size:11px;color:var(--ink-3);border-top:1px solid rgba(0,0,0,.05);padding-top:10px;margin-top:auto}
 .cfoot .use{display:flex;align-items:center;gap:5px;color:var(--ink-2)}
 .cfoot .use i{width:6px;height:6px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 2.5px rgba(47,168,79,.12)}

@@ -396,7 +396,7 @@ func matchesSkillFilter(it SkillRow, f SkillListFilter, state string) bool {
 }
 
 // SkillAddPlan prepares a 收编 (move) of an existing skill folder into the repo.
-func (e *Engine) SkillAddPlan(srcRaw, as string, move bool) (*model.Plan, error) {
+func (e *Engine) SkillAddPlan(srcRaw, as string, move, replace bool) (*model.Plan, error) {
 	p, err := e.Store.RepoPath()
 	if err != nil {
 		return nil, err
@@ -420,13 +420,52 @@ func (e *Engine) SkillAddPlan(srcRaw, as string, move bool) (*model.Plan, error)
 		return nil, errf(codes.Frontmatter, "%s has no SKILL.md", src)
 	}
 	dst := filepath.Join(p, name)
-	if _, err := os.Lstat(dst); err == nil {
-		return nil, errf(codes.PrecheckFailed, "repo already has %s", dst)
-	}
 	// Importing a folder that already lives inside the repo would copy the
 	// repo into itself. Refuse before anything touches the disk.
 	if util.SamePath(src, p) || strings.HasPrefix(strings.ToLower(src)+string(filepath.Separator), strings.ToLower(p)+string(filepath.Separator)) {
 		return nil, errf(codes.Usage, "%s is already inside the repo (%s)", src, p)
+	}
+	// Moving a junction would put a link into the repo instead of content: the
+	// folder the user sees is not a folder. Copy mode reads through it fine, so
+	// only --move is refused.
+	if move && wop.IsJunction(src) {
+		t, _ := wop.ReadTarget(src)
+		return nil, errf(codes.PrecheckFailed,
+			"%s 是链接（指向 %s），并入只接管真实目录；先决定那个目录的去留，再用复制方式放入", src, t)
+	}
+	// 收编一步到位：源就在某个工具的技能目录里时，移走目录会让那个工具立刻
+	// 读不到它。「并入」的语义是接管并继续可用，所以同一事务里补一条投影。
+	// 建不了投影的两种情形（该工具要求 copy、frontmatter 过不了它的规则）在
+	// 摘要里写明理由，不让「并入」悄悄变成「从工具里消失」；源本身是链接的
+	// 情况更早就拒绝了。
+	var back *adoptBack
+	if move {
+		back = e.adoptBacklink(src, name)
+	}
+	// 仓库已有同名是「要不要换掉」的决定，不是错误：批量接入时逐条给差异，
+	// 选「并入」就等于让工具目录里的这份接管。旧版不删，移进备份区，路径写进
+	// 预演摘要——替换必须是可回退的，否则「并入」就成了数据丢失的委婉说法。
+	replaceDir, cpStamp := "", ""
+	if pathExists(dst) {
+		if !move || !replace || back == nil || back.Path == "" {
+			be := errf(codes.PrecheckFailed, "repo already has %s", dst)
+			switch {
+			case !move:
+				be.Hint = "要保留仓库版就换一个 --as 名字；要让工具目录里的版本接管，用 --move --replace（旧版移入备份区）"
+			case back == nil:
+				be.Hint = "源不在任何工具的技能目录里；先移走仓库里的同名 skill，或换一个 --as 名字"
+			case back.Path == "":
+				be.Hint = back.Note
+			default:
+				be.Hint = "加 --replace 让工具目录里的版本替换仓库里的同名版本（旧版移入备份区）"
+			}
+			return nil, be
+		}
+		if wop.IsJunction(dst) {
+			return nil, errf(codes.PrecheckFailed, "仓库里的 %s 是链接，替换会拆掉它指向的内容；先处理那条链接", dst)
+		}
+		cpStamp = util.Stamp(time.Now()) + "-" + util.ShortID()
+		replaceDir = filepath.Join(e.Store.BackupsDir, cpStamp, "replaced-"+name)
 	}
 	// Two import modes, both transactional:
 	//   copy (default) — the repo takes a snapshot; the source folder stays put
@@ -434,7 +473,16 @@ func (e *Engine) SkillAddPlan(srcRaw, as string, move bool) (*model.Plan, error)
 	//   move (--move)  — the folder itself becomes the repo copy (ownership
 	//                    transfer): same content, one location afterwards.
 	var op model.WriteOp
+	ops := []model.WriteOp{}
 	summary := "复制进仓库：" + name
+	if replaceDir != "" {
+		// 先腾位置再搬进来：dir.move 的 TargetNotExists 只有在旧版离开后才成立。
+		ops = append(ops, model.WriteOp{
+			Op: "dir.move", Path: dst, Target: replaceDir,
+			Precheck: model.Precheck{TargetNotExists: true},
+			Note:     fmt.Sprintf(`move "%s" "%s"`, dst, replaceDir),
+		})
+	}
 	if move {
 		op = model.WriteOp{
 			Op: "dir.move", Path: src, Target: dst,
@@ -442,6 +490,16 @@ func (e *Engine) SkillAddPlan(srcRaw, as string, move bool) (*model.Plan, error)
 			Note:     fmt.Sprintf(`move "%s" "%s"`, src, dst),
 		}
 		summary = "收编进仓库（移动）：" + name
+		if replaceDir != "" {
+			summary = "替换仓库里的同名版本（旧版移入备份）"
+		}
+		if back != nil {
+			if back.Path != "" {
+				summary += "并接回 " + back.ToolName + "：" + name
+			} else {
+				summary += "；未接回 " + back.ToolName + "（" + back.Note + "）"
+			}
+		}
 	} else {
 		op = model.WriteOp{
 			Op: "dir.copy", Path: src, Target: dst,
@@ -449,18 +507,108 @@ func (e *Engine) SkillAddPlan(srcRaw, as string, move bool) (*model.Plan, error)
 			Note:     fmt.Sprintf(`copy "%s" "%s"`, src, dst),
 		}
 	}
+	ops = append(ops, op)
+	payload := map[string]string{
+		"skill": name, "source": src, "target": dst,
+		"mode": map[bool]string{true: "move", false: "copy"}[move],
+	}
+	if replaceDir != "" {
+		payload["replace"], payload["replacedDir"], payload["checkpoint"] = "true", replaceDir, cpStamp
+	}
+	if back != nil {
+		// link.create runs after dir.move: the precheck NotExists is only true
+		// once the folder has left, and rollback compensates in reverse order
+		// (remove the link, then move the folder back).
+		if back.Path != "" {
+			ops = append(ops, model.WriteOp{
+				Op: "link.create", Path: back.Path, Target: dst, Kind: "junction",
+				Precheck: model.Precheck{NotExists: true},
+				Note:     fmt.Sprintf(`mklink /J "%s" "%s"`, back.Path, dst),
+			})
+			payload["backLink"], payload["backTool"] = back.Path, back.Tool
+			payload["backHash"], payload["backIgnore"] = back.Hash, encodeIgnore(back.Ignore)
+		} else {
+			// Still worth carrying: the UI says why the tool lost sight of it
+			// instead of reporting a plain "收编成功".
+			payload["backTool"], payload["backNote"] = back.Tool, back.Note
+		}
+	}
 	plan := &model.Plan{
 		ID: util.Stamp(time.Now()) + "-" + util.ShortID(), Kind: "skill.add",
-		CreatedAt: util.Now(), Summary: summary, Ops: []model.WriteOp{op},
-		Payload: map[string]string{
-			"skill": name, "source": src, "target": dst,
-			"mode": map[bool]string{true: "move", false: "copy"}[move],
-		},
+		CreatedAt: util.Now(), Summary: summary, Ops: ops,
+		Payload: payload,
 	}
 	if err := e.savePlan(plan); err != nil {
 		return nil, err
 	}
 	return plan, nil
+}
+
+// adoptBack describes the projection 收编 has to rebuild: a folder taken out of
+// a tool's skills dir stops being visible to that tool the moment it moves.
+type adoptBack struct {
+	Tool     string
+	ToolName string
+	Path     string   // empty when the projection cannot be rebuilt
+	Hash     string   // content hash the projection must read back as
+	Ignore   []string // adapter-declared volatile files
+	Note     string   // why Path is empty (Chinese, shown in the plan summary)
+}
+
+// adoptBacklink finds the tool whose skills dir directly contains src. Only the
+// immediate parent counts: a folder nested deeper is not something this tool
+// loads as a skill, so claiming ownership of it would be a guess.
+func (e *Engine) adoptBacklink(src, name string) *adoptBack {
+	parent := filepath.Dir(src)
+	for _, id := range adapter.All() {
+		a, err := adapter.Load(id)
+		if err != nil {
+			continue
+		}
+		if err := a.Probe(); err != nil {
+			continue
+		}
+		if !sameDir(parent, a.SkillsDir) {
+			continue
+		}
+		back := &adoptBack{Tool: a.ID, ToolName: a.Name}
+		if a.Link.Preferred == "copy" {
+			// Saying "接不回去" without the reason reads like a bug; the reason
+			// is that this tool wants copies, and this version only makes links.
+			back.Note = "该工具要求 copy 部署，本版本只会建链接"
+			return back
+		}
+		if err := a.CheckFrontmatter(src, name); err != nil {
+			back.Note = "SKILL.md 过不了 " + a.Name + " 的规则：" + err.Error()
+			return back
+		}
+		h, herr := hash.ContentHash(src, a.Skill.Ignore)
+		if herr != nil {
+			back.Note = "读不到内容：" + herr.Error()
+			return back
+		}
+		back.Path, back.Hash, back.Ignore = filepath.Join(a.SkillsDir, name), h, a.Skill.Ignore
+		return back
+	}
+	return nil
+}
+
+// sameDir compares directory identity, not spelling: %TEMP% is a short name on
+// this machine and adapters may spell a path with forward slashes, so a string
+// comparison would miss the very folder the tool actually reads.
+func sameDir(a, b string) bool {
+	if a == "" || b == "" {
+		return false
+	}
+	ka, ok := util.DirKey(a)
+	if ok {
+		if kb, ok := util.DirKey(b); ok {
+			return ka == kb
+		}
+	}
+	ca, _ := util.Canonical(a)
+	cb, _ := util.Canonical(b)
+	return ca == cb
 }
 
 // SkillAddApply executes a 收编 plan and records its metadata.
@@ -513,12 +661,113 @@ func (e *Engine) SkillAddApply(planID string) (*SkillAddOut, error) {
 	if ch, herr := hash.ContentHash(plan.Payload["target"], skillIgnore()); herr == nil {
 		srcMeta.ImportHash = ch
 	}
-	meta.Skills[name] = model.SkillMeta{
+	prevMeta, hadMeta := meta.Skills[name]
+	sm := model.SkillMeta{
 		Group: nil, Tags: []string{}, Enabled: true,
 		Source: srcMeta, AddedAt: util.Now(),
 	}
+	if hadMeta && plan.Payload["replace"] == "true" {
+		// 替换换的是内容，不是它在库里的位置：分组与标签留着，否则「并入」
+		// 顺手把这个 skill 从它所在的分组里踢出去。
+		sm.Group, sm.Tags = prevMeta.Group, prevMeta.Tags
+	}
+	meta.Skills[name] = sm
 	if err := e.Store.SaveMeta(p, meta); err != nil {
 		return nil, e.failTxn(t, done, "skill.add.saveMeta", err)
+	}
+	// The projection 收编 rebuilt is only ours if the ledger says so: a junction
+	// without a row is exactly the "untracked link" doctor warns about, and
+	// neither bind nor unbind would ever touch it again.
+	if linkPath := plan.Payload["backLink"]; linkPath != "" {
+		backHash, backIgnore := plan.Payload["backHash"], decodeIgnore(plan.Payload["backIgnore"])
+		got, terr := wop.ReadTarget(linkPath)
+		if !wop.IsJunction(linkPath) || terr != nil || !util.SamePath(got, plan.Payload["target"]) {
+			return nil, e.failTxn(t, done, "skill.add.verifyLink", errf(codes.VerifyFailed,
+				"%s 没有指向仓库里的 %s（got %q）", linkPath, plan.Payload["target"], got))
+		}
+		if backHash != "" {
+			if read, herr := hash.ContentHash(linkPath, backIgnore); herr != nil || read != backHash {
+				return nil, e.failTxn(t, done, "skill.add.verifyReadBack", errf(codes.VerifyFailed,
+					"通过投影读回的内容与计划不符：%v", herr))
+			}
+		}
+		repoID := ""
+		if r, rerr := e.Store.LoadRepo(p); rerr == nil {
+			repoID = r.ID
+		}
+		l, lerr := e.Store.LoadLedger()
+		if lerr != nil {
+			return nil, e.failTxn(t, done, "skill.add.loadLedger", lerr)
+		}
+		if l.RepoID != "" && repoID != "" && l.RepoID != repoID {
+			return nil, e.failTxn(t, done, "skill.add.repoMismatch",
+				errf(codes.RepoMismatch, "ledger belongs to another repo (%s != %s)", l.RepoID, repoID))
+		}
+		l.RepoID = repoID
+		entry := model.Entry{
+			ID: name + "@" + plan.Payload["backTool"], Skill: name, Tool: plan.Payload["backTool"],
+			Path: linkPath, Kind: "junction", Target: plan.Payload["target"],
+			ContentHash: backHash, Ignore: backIgnore, CreatedAt: util.Now(), Checkpoint: planID,
+		}
+		replaced, prevEntry, hadEntry := false, model.Entry{}, false
+		for i, en := range l.Entries {
+			if en.ID == entry.ID {
+				prevEntry, hadEntry = en, true
+				l.Entries[i], replaced = entry, true
+			}
+		}
+		if !replaced {
+			l.Entries = append(l.Entries, entry)
+		}
+		if serr := e.Store.SaveLedger(l); serr != nil {
+			// Roll the metadata entry back too: a skill record whose folder was
+			// just moved back into the tool dir is a phantom in the library.
+			// On a replace the previous record must come back, not disappear.
+			if hadMeta {
+				meta.Skills[name] = prevMeta
+			} else {
+				delete(meta.Skills, name)
+			}
+			_ = e.Store.SaveMeta(p, meta)
+			return nil, e.failTxn(t, done, "skill.add.saveLedger", serr)
+		}
+		// 替换是这里唯一会覆盖已有内容的收编：留一个检查点，恢复时按逆操作把
+		// 文件夹换回去（inverseOps 支持 dir.move 与 link.create），旧版本来就在
+		// 备份区里没动过。
+		if cpID := plan.Payload["checkpoint"]; cpID != "" {
+			lh, _ := util.HashJSON(l)
+			entryJSON, _ := json.Marshal(entry)
+			prevJSON, metaJSON := "", ""
+			if hadEntry {
+				b, _ := json.Marshal(prevEntry)
+				prevJSON = string(b)
+			}
+			if b, merr := json.Marshal(prevMeta); merr == nil {
+				metaJSON = string(b)
+			}
+			cp := model.Checkpoint{
+				ID: cpID, At: util.Now(),
+				Summary:   "替换仓库里的 " + name + "（工具目录版本接管）",
+				Forward:   plan.Ops,
+				BackupDir: filepath.Dir(plan.Payload["replacedDir"]),
+				PostState: model.PostState{LedgerHash: lh},
+				Payload: map[string]string{
+					"action": "skill.add.replace", "skill": name,
+					"entry": string(entryJSON), "prevEntry": prevJSON, "meta": metaJSON,
+				},
+			}
+			if serr := e.Store.SaveCheckpoint(&cp); serr != nil {
+				return nil, e.failTxn(t, done, "skill.add.saveCheckpoint", serr)
+			}
+			out.Checkpoint = cpID
+		}
+		out.Linked, out.LinkPath = true, linkPath
+		e.audit(txnEvent{Event: "skill.add.link", ID: planID, Entry: entry.ID, From: linkPath})
+	}
+	out.LinkNote = plan.Payload["backNote"]
+	if dir := plan.Payload["replacedDir"]; dir != "" {
+		out.ReplacedTo = dir
+		e.audit(txnEvent{Event: "skill.add.replace", ID: planID, Entry: name, From: dir, To: plan.Payload["target"]})
 	}
 	t.Done("")
 	mode := plan.Payload["mode"]
@@ -607,7 +856,7 @@ func (e *Engine) loadTool(id string) (*adapter.Adapter, error) {
 		// the reason: the schema allows it precisely so an adapter can describe a
 		// tool honestly, and the missing half is our executor, not the tool.
 		return nil, errf(codes.UnsupportedTool,
-			"%s 要求 copy 部署，本版本只会建链接；先把 link.preferred 改成 junction，或等 sync 支持", id)
+			"%s 要求 copy 部署，本版本只会建链接；该工具按「不支持接入」处理，除非把 link.preferred 改成 junction", id)
 	}
 	return a, nil
 }
@@ -706,7 +955,7 @@ func (e *Engine) BindPlan(skill, tool string) (*model.Plan, []model.Warning, err
 				break
 			}
 			be := errf(codes.PrecheckFailed, "%s is occupied by a foreign entry", linkPath)
-			be.Hint = "remove or rename the conflicting directory before binding"
+			be.Hint = "先移走或改名这个目录；若它就是工具目录里的同名 skill，去「放入仓库 → 从工具目录收编」用工具版替换"
 			return nil, nil, be
 		}
 	}
@@ -1359,6 +1608,31 @@ func (e *Engine) CheckpointApply(planID string) (*CheckpointApplyOut, error) {
 	var entry model.Entry
 	_ = json.Unmarshal([]byte(plan.Payload["entry"]), &entry)
 	switch plan.Payload["action"] {
+	case "skill.add.replace":
+		// 收编的替换撤掉：把这个新投影的账本行删掉，并把替换前的 meta 放回去
+		// （文件夹与内容已由逆操作的 dir.move 换回原处）。
+		kept := l.Entries[:0]
+		for _, en := range l.Entries {
+			if en.ID != entry.ID {
+				kept = append(kept, en)
+			}
+		}
+		l.Entries = kept
+		if prev := cp.Payload["prevEntry"]; prev != "" {
+			var pe model.Entry
+			if json.Unmarshal([]byte(prev), &pe) == nil {
+				l.Entries = append(l.Entries, pe)
+			}
+		}
+		if rp, e2 := e.Store.RepoPath(); e2 == nil {
+			if mt, e3 := e.Store.LoadMeta(rp); e3 == nil {
+				var sm model.SkillMeta
+				if json.Unmarshal([]byte(cp.Payload["meta"]), &sm) == nil {
+					mt.Skills[cp.Payload["skill"]] = sm
+					_ = e.Store.SaveMeta(rp, mt)
+				}
+			}
+		}
 	case "bind":
 		kept := l.Entries[:0]
 		for _, en := range l.Entries {

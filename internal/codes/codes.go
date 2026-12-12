@@ -180,7 +180,7 @@ var all = []Info{
 	{WDiskUnknown, "无法读取目标盘剩余空间", "手工确认空间是否足够", ExitOK},
 	{WRecoveryPending, "有未完成的写事务，apply 会被阻断", "recover status", ExitOK},
 	{WAdapterUnverified, "内置适配器的规则未经真实安装验证（verified.adapter=false）", "接入后确认工具真的加载了它；不要把「已链接」当成「已生效」", ExitOK},
-	{WManifestIsLink, "目标工具会跳过 symlink 形式的 manifest，而该 skill 的 manifest 本身就是链接", "把 SKILL.md 换成真实文件，或改用 copy 部署", ExitOK},
+	{WManifestIsLink, "目标工具会跳过 symlink 形式的 manifest，而该 skill 的 manifest 本身就是链接", "把 SKILL.md 换成真实文件；本版本只支持链接部署，copy 部署未实现", ExitOK},
 }
 
 var index = func() map[Code]Info {

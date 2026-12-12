@@ -153,10 +153,15 @@ type Verify struct {
 	RequireParsableFrontmatter bool  `json:"requireParsableFrontmatter"`
 }
 
-// Disable declares the per-tool stop mechanism. Mode is the mechanism, not a
-// promise: "unlink" is removing the projection (always available), "config" is
-// writing the tool's own switch and needs file/format/key to be actionable,
+// Disable declares how a tool stops loading one skill. Mode is the mechanism,
+// not a promise: "unlink" is removing the projection (always available),
+// "config" is the tool's own switch and needs file/format/key to be actionable,
 // "unsupported" is the honest answer for a tool with no per-skill switch.
+//
+// The executor does not implement "config" in this version (see README's
+// 已知限制). 停用 is global by design — v0.3 removed per-tool on/off — so this
+// field is read-only knowledge: 生效视图 uses it to explain why a skill is
+// missing inside a tool, never as a switch the UI can flip.
 type Disable struct {
 	Mode   string `json:"mode"`
 	File   string `json:"file,omitempty"`

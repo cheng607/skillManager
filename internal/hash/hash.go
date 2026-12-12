@@ -19,6 +19,31 @@ import (
 // it as a file and fails with ERROR_INVALID_FUNCTION. ReadDir follows the
 // junction correctly, which is exactly what the read-back check must prove.
 func ContentHash(dir string, ignore []string) (string, error) {
+	tree, err := Tree(dir, ignore)
+	if err != nil {
+		return "", err
+	}
+	paths := make([]string, 0, len(tree))
+	for p := range tree {
+		paths = append(paths, p)
+	}
+	sort.Strings(paths)
+	var b strings.Builder
+	for _, p := range paths {
+		b.WriteString(p)
+		b.WriteByte(0)
+		b.WriteString(tree[p])
+		b.WriteByte('\n')
+	}
+	sum := sha256.Sum256([]byte(b.String()))
+	return hex.EncodeToString(sum[:]), nil
+}
+
+// Tree returns one digest per file, keyed by slash-separated relative path.
+// ContentHash is its sorted concatenation; the pair is split so "who changed
+// what" (收编前的差异) can reuse exactly the same traversal and ignore rules
+// instead of walking the tree a second way and disagreeing with the hash.
+func Tree(dir string, ignore []string) (map[string]string, error) {
 	skip := map[string]bool{}
 	for _, n := range ignore {
 		skip[strings.ToLower(n)] = true
@@ -66,17 +91,11 @@ func ContentHash(dir string, ignore []string) (string, error) {
 		return nil
 	}
 	if err := walk(dir, ""); err != nil {
-		return "", err
+		return nil, err
 	}
-	sort.Slice(pairs, func(i, j int) bool { return pairs[i].path < pairs[j].path })
-
-	var b strings.Builder
+	out := make(map[string]string, len(pairs))
 	for _, p := range pairs {
-		b.WriteString(p.path)
-		b.WriteByte(0)
-		b.WriteString(p.digest)
-		b.WriteByte('\n')
+		out[p.path] = p.digest
 	}
-	sum := sha256.Sum256([]byte(b.String()))
-	return hex.EncodeToString(sum[:]), nil
+	return out, nil
 }

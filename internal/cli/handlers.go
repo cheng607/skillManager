@@ -81,7 +81,7 @@ func skillShow(e *engine.Engine, c call) (any, string, []model.Warning, error) {
 // have different preconditions (a local folder vs. a reachable remote) and must
 // not share a plan kind by accident.
 func skillAdd(e *engine.Engine, c call) (any, string, []model.Warning, error) {
-	args, err := c.need(1, "skill add <folder|git-url> [--as NAME] [--move] [--git] [--ref REF]  (folder: default copy, --move takes ownership)")
+	args, err := c.need(1, "skill add <folder|git-url> [--as NAME] [--move] [--replace] [--git] [--ref REF]  (folder: default copy, --move takes ownership, --replace takes over a same-name skill)")
 	if err != nil {
 		return nil, "", nil, err
 	}
@@ -92,7 +92,7 @@ func skillAdd(e *engine.Engine, c call) (any, string, []model.Warning, error) {
 		}
 		return e.PlanOutcome("skill.add", p, previewOf(p), nil, e.DryRun, c.on("--yes"), false)
 	}
-	p, err := e.SkillAddPlan(args[0], c.flag("--as"), c.on("--move"))
+	p, err := e.SkillAddPlan(args[0], c.flag("--as"), c.on("--move"), c.on("--replace"))
 	if err != nil {
 		return nil, "", nil, err
 	}

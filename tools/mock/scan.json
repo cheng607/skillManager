@@ -1,0 +1,59 @@
+{
+  "ok": true,
+  "data": {
+    "tool": "workbuddy",
+    "skillsDir": "D:/tools/workbuddy/skills",
+    "items": [
+      {
+        "name": "cangjie-skill",
+        "path": "D:/tools/workbuddy/skills/cangjie-skill",
+        "inRepo": false,
+        "junction": false,
+        "target": ""
+      },
+      {
+        "name": "doc-writer",
+        "path": "D:/tools/workbuddy/skills/doc-writer",
+        "inRepo": true,
+        "junction": false,
+        "target": "",
+        "repoPath": "D:/skills/doc-writer",
+        "diff": {
+          "same": false,
+          "added": 2,
+          "removed": 1,
+          "changed": 3,
+          "files": [
+            "+ references/tone.md",
+            "+ scripts/gen.py",
+            "- old/notes.md",
+            "~ SKILL.md",
+            "~ references/style.md"
+          ]
+        }
+      },
+      {
+        "name": "weekly-report",
+        "path": "D:/tools/workbuddy/skills/weekly-report",
+        "inRepo": true,
+        "junction": false,
+        "target": "",
+        "repoPath": "D:/skills/weekly-report",
+        "diff": {
+          "same": true,
+          "added": 0,
+          "removed": 0,
+          "changed": 0,
+          "files": []
+        }
+      },
+      {
+        "name": "legacy-notes",
+        "path": "D:/tools/workbuddy/skills/legacy-notes",
+        "inRepo": false,
+        "junction": true,
+        "target": "D:/elsewhere/legacy-notes"
+      }
+    ]
+  }
+}

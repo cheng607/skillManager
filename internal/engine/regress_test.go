@@ -42,7 +42,7 @@ func TestFolderCopyImportKeepsSourceAndRecordsMode(t *testing.T) {
 	src := filepath.Join(t.TempDir(), "demo")
 	writeFile(t, filepath.Join(src, "SKILL.md"), "---\nname: demo\ndescription: d\n---\n# demo\n")
 
-	p, err := e.SkillAddPlan(src, "demo", false)
+	p, err := e.SkillAddPlan(src, "demo", false, false)
 	if err != nil {
 		t.Fatal(err)
 	}

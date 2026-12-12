@@ -48,7 +48,7 @@ func TestSkillAddPlanCreatesMoveOp(t *testing.T) {
 	src := filepath.Join(t.TempDir(), "demo")
 	writeFile(t, filepath.Join(src, "SKILL.md"), "---\nname: demo\n---\n# Demo\n")
 
-	p, err := e.SkillAddPlan(src, "demo", true)
+	p, err := e.SkillAddPlan(src, "demo", true, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,7 +69,7 @@ func TestSkillAddPlanRefusesExistingName(t *testing.T) {
 	writeFile(t, filepath.Join(repo, "taken", "SKILL.md"), "# taken")
 	src := filepath.Join(t.TempDir(), "other")
 	writeFile(t, filepath.Join(src, "SKILL.md"), "# other")
-	if _, err := e.SkillAddPlan(src, "taken", true); err == nil {
+	if _, err := e.SkillAddPlan(src, "taken", true, false); err == nil {
 		t.Fatal("expected a duplicate-name failure")
 	}
 }
@@ -238,7 +238,7 @@ func TestRepeatedApplyReplaysReceipt(t *testing.T) {
 	e, repo := testEngine(t)
 	src := filepath.Join(t.TempDir(), "demo")
 	writeFile(t, filepath.Join(src, "SKILL.md"), "---\nname: demo\ndescription: d\n---\n# demo\n")
-	p, err := e.SkillAddPlan(src, "demo", true)
+	p, err := e.SkillAddPlan(src, "demo", true, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -285,7 +285,7 @@ func TestPlanCancelRemovesSubPlans(t *testing.T) {
 	e, _ := testEngine(t)
 	src := filepath.Join(t.TempDir(), "a")
 	writeFile(t, filepath.Join(src, "SKILL.md"), "---\nname: a\ndescription: d\n---\n# a\n")
-	addPlan, err := e.SkillAddPlan(src, "a", true)
+	addPlan, err := e.SkillAddPlan(src, "a", true, false)
 	if err != nil {
 		t.Fatal(err)
 	}

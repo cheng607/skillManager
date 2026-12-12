@@ -139,8 +139,10 @@ var registry = []command{
 	},
 	{
 		path: []string{"skill", "add"},
-		syn:  "skillm skill add <文件夹|git-url> [--as NAME] [--move] [--git] [--ref REF] [--yes]",
+		syn:  "skillm skill add <文件夹|git-url> [--as NAME] [--move] [--replace] [--git] [--ref REF] [--yes]",
 		text: `文件夹：默认「复制」进仓库，源目录原样保留；--move 是「收编」，源目录被移进仓库。
+--move 的源在某个工具的技能目录里时，同一事务会就地建回投影，那个工具不必再被手动接一次。
+--replace：仓库已有同名 skill 时，让工具目录里的这份接管；旧版移进备份区（不删），路径写在预演摘要里。
 --git：浅克隆（--depth 1），--ref 可指定分支或标签。
 --yes：预演后立即执行。`,
 		run: skillAdd,

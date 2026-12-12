@@ -255,6 +255,63 @@ ck "matrix keeps every adapter as a column" "$(test "${mxcols:-0}" -ge 4 && echo
 run "$SKILLM" unbind plan --skill deck --tool e2etool --yes
 ck "unbind from ad hoc adapter rc" "$rc" 0
 
+echo "== 10. 收编（并入 + 就地接回）=="
+# 源就在工具目录里：move 之后必须就地建回投影，否则「并入」的字面结果就是那个
+# 工具立刻读不到它——v0.3「接入时逐条决定」的一半就在这条上。
+# 上一段最后把 deck 断开了；先接回来，它既是「工具目录里的链接」样本，
+# 也让后面的「会加载」计数有两只（deck + adoptme）。
+run "$SKILLM" bind plan --skill deck --tool e2etool --yes
+ck "re-bind deck for adopt fixtures rc" "$rc" 0
+mkdir -p "$TDIR/adoptme"
+printf -- '---\nname: adoptme\ndescription: parked in a tool dir\n---\n' > "$TDIR/adoptme/SKILL.md"
+printf 'extra\n' > "$TDIR/adoptme/extra.md"
+# 仓库已有同名、内容不同：扫描要给逐文件差异，而不是一个「已在仓库」标签。
+mkdir -p "$TDIR/gamma"
+printf -- '---\nname: gamma\ndescription: tool version\n---\n' > "$TDIR/gamma/SKILL.md"
+printf 'only in tool\n' > "$TDIR/gamma/tool-only.md"
+run "$SKILLM" tool scan --tool e2etool --json
+ck "tool scan rc" "$rc" 0
+read -r sc_in sc_add sc_rem sc_chg sc_files <<<"$(printf '%s' "$out" | python -c "
+import json,sys
+items={i['name']:i for i in json.load(sys.stdin)['data']['items']}
+g=items.get('gamma',{})
+d=g.get('diff') or {}
+print(int(bool(g.get('inRepo'))), d.get('added',-1), d.get('removed',-1), d.get('changed',-1), len(d.get('files',[])))" 2>/dev/null)"
+ck "scan marks the same-name skill" "$sc_in" 1
+ck "scan counts the tool-only file as added" "$sc_add" 1
+ck "scan counts the changed manifest" "$sc_chg" 1
+ck "scan lists diff samples" "$([ "${sc_files:-0}" -ge 2 ] && echo yes || echo "$sc_files")" "yes"
+run "$SKILLM" skill add "$TDIR/adoptme" --move --as adoptme
+ck "adopt preview rc" "$rc" 0
+ckc "adopt preview promises 接回" "$out" "接回"
+run "$SKILLM" skill add "$TDIR/adoptme" --move --as adoptme --yes
+ck "adopt apply rc" "$rc" 0
+ck "adopt reports linked" "$(jget "$out" "['data']['linked']")" "True"
+run "$SKILLM" effective --tool e2etool --json
+ck "adopt keeps the tool loading it" "$(jget "$out" "['data']['tools'][0]['counts']['effective']")" "2"
+read -r ac_kind ac_managed <<<"$(printf '%s' "$out" | python -c "
+import json,sys
+e=json.load(sys.stdin)['data']['tools'][0]['entries']
+row=[x for x in e if x['skill']=='adoptme']
+print(row[0]['kind'], int(row[0]['managed'])) if row else print('NONE',-1)" 2>/dev/null)"
+ck "adopted slot is a managed link" "$ac_kind" "link"
+ck "adopted slot is owned by the ledger" "$ac_managed" 1
+# 同名收编是替换：工具目录里那份接管，旧版整份进备份，并且留下检查点。
+run "$SKILLM" skill add "$TDIR/gamma" --move --as gamma --replace --yes
+ck "replace same-name rc" "$rc" 0
+ckc "replace says where the old copy went" "$out" "replaced-gamma"
+ck "repo now holds the tool version" "$(grep -c 'tool version' "$R/gamma/SKILL.md" 2>/dev/null)" "1"
+run "$SKILLM" effective --tool e2etool --json
+ck "replace links the skill back" "$(jget "$out" "['data']['tools'][0]['counts']['effective']")" "3"
+run "$SKILLM" checkpoint list --json
+ckc "replace leaves a checkpoint" "$out" "替换仓库里的 gamma"
+# 链接不能当收编源：移动它等于把链接搬进仓库，而不是内容。
+run "$SKILLM" skill add "$TDIR/deck" --move --as deck2 --yes
+ck "junction source refused rc" "$([ "$rc" -ne 0 ] && echo yes || echo no)" "yes"
+ckc "refusal says 链接" "$out" "链接"
+if [ -d "$R/deck" ]; then pass=$((pass + 1)); echo "  ok   refused adopt left the repo alone";
+else fail=$((fail + 1)); echo "  FAIL refused adopt touched the repo"; fi
+
 echo
 echo "passed: $pass  failed: $fail"
 cd /d/project/skillManager 2>/dev/null || cd /
