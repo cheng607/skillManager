@@ -28,12 +28,18 @@ skillm skill show <id>
 skillm skill new <name> [--desc TEXT]
 #   --desc 可含换行；写入 SKILL.md 时会按 YAML 规则转义（多行用 | 块，含结构字符用引号），
 #   所以描述里出现 "---" 或 "name: ..." 也不会改写 frontmatter
-skillm skill add <路径|URL> [--as NAME] [--move] [--git] [--ref REF] [--yes]
+skillm skill add <路径|URL> [--as NAME] [--move] [--replace] [--git] [--ref REF] [--yes]
 #   文件夹：默认「复制」进仓库，源目录原样保留（仓库拿到内容快照）
 #   --move 则是「收编」：源目录被移进仓库，之后只有一个位置
+#   源正好在某个工具的技能目录里时，同一事务会就地建回投影（并在账本登记），
+#   移走之后那个工具仍然读得到；建不了投影的三种情形（源是链接、工具要求 copy、
+#   frontmatter 过不了该工具的规则）写进预演摘要，不会静默消失
 #   --git 配合 --ref 可指定分支或标签（浅克隆 --depth 1 --branch REF）
 #   远端探测 20s、克隆 2min 为上限：超时报 E_GIT_SOURCE / E_GIT_CLONE_FAILED，
 #   不会一直挂着等；git 不会弹凭据框（GIT_TERMINAL_PROMPT=0）
+#   --replace 只在「--move + 源在工具目录里」时有意义：仓库已有同名 skill 时让工具目录
+#   里的这份接管，旧版整份移进 backups/<检查点>/replaced-<name>（不删），并生成检查点可恢复；
+#   内容相同、源不在工具目录里、或仓库里的同名是链接时一律拒绝并说明原因
 #   预演阶段会 ls-remote 校验：仓库打不开或分支/标签不存在直接失败（E_GIT_SOURCE / E_GIT_REF_NOT_FOUND），
 #   不会先给出一份 apply 必然失败的计划
 skillm skill apply --plan <id>
@@ -44,8 +50,12 @@ skillm skill upstream <id>
 skillm group list|create|rename|delete|reorder
 
 # 工具与接入
-skillm tool list|detect|scan --tool workbuddy
-skillm tool adapter list|show <id>|test <id>|save --file <json>|remove <id>|restore <id>skillm bind plan --skill S --tool T
+skillm tool list|detect
+skillm tool scan --tool workbuddy
+#   收编前的清单：工具目录里每个 skill 一项；仓库已有同名时带逐文件差异
+#   （added/removed/changed + 样例），差异用适配器声明的 ignore 清单算，与内容指纹同源
+skillm tool adapter list|show <id>|test <id>|save --file <json>|remove <id>|restore <id>
+skillm bind plan --skill S --tool T
 skillm bind apply --plan <id>
 skillm unbind plan --skill S --tool T
 skillm unbind apply --plan <id>

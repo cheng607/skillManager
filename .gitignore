@@ -24,9 +24,11 @@
 /docs/brand/archive/motif-probe/
 /docs/brand/brand02.png
 
-# 一次性截图脚本，功能重叠、无人引用
+# 一次性截图脚本与它们的本地产物（截图、无头浏览器配置目录）
 /tools/mock/shot.mjs
 /tools/mock/shot2.mjs
+/tools/mock/shots/
+/tools/mock/chrome-profile/
 
 # 临时目录与工具本地产物
 /tmp/
