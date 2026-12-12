@@ -1,7 +1,7 @@
 ; SkillM 安装包定义（NSIS 3）
 ;
-;   makensis -INPUTCHARSET UTF8 -DVERSION=0.2.0 tools\win\installer.nsi
-;   → bin\SkillM-Setup-0.2.0.exe
+;   makensis -INPUTCHARSET UTF8 -DVERSION=0.3.0 tools\win\installer.nsi
+;   → bin\SkillM-Setup-0.3.0.exe
 ;
 ; 安装到 %LOCALAPPDATA%\Programs\SkillM，按用户安装，不需要管理员权限。
 ; 产物只有一个 exe，没有需要配对的第二个二进制，所以安装过程就是「复制一个文件
@@ -12,7 +12,7 @@ Unicode true
 !include "FileFunc.nsh"
 
 !ifndef VERSION
-  !define VERSION "0.2.0"
+  !define VERSION "0.3.0"
 !endif
 
 !define APP        "SkillM"

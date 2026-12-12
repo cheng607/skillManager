@@ -35,7 +35,7 @@ func Get() Info {
 	}
 }
 
-// String is the one-line form: "0.2.0 (abc1234, 2026-12-11T02:30:00Z)".
+// String is the one-line form: "0.3.0 (abc1234, 2026-12-11T02:30:00Z)".
 // A binary built outside build.sh has no commit or date, so it prints just the
 // number instead of two "unknown" placeholders.
 func String() string {

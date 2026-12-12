@@ -13,7 +13,7 @@
   "info": {
     "companyName": "skillm",
     "productName": "SkillM",
-    "productVersion": "0.2.0",
+    "productVersion": "0.3.0",
     "copyright": "skillm M2",
     "comments": "Desktop app; internal/cli is linked in, so it ships as a single binary"
   }
