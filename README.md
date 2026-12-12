@@ -67,6 +67,21 @@ SkillM 把这些副本收敛成一个仓库。工具的 skill 目录里只放指
 
 已发布的版本在 [Releases](https://github.com/cheng607/skillManager/releases) 页下载。也可以从源码构建，产出两个文件，按需要选择：
 
+### winget
+
+```powershell
+winget install SkillM.SkillM
+```
+
+按当前用户安装到 `%LOCALAPPDATA%\Programs\SkillM`，之后升级、卸载都交给 winget：
+
+```powershell
+winget upgrade SkillM.SkillM
+winget uninstall SkillM.SkillM
+```
+
+新版本上架时索引有延迟。若此刻提示「找不到与输入相符的包」，说明这份清单还没同步到你的包源，先走下面的脚本安装。
+
 ### 一行命令安装（不触发 SmartScreen）
 
 浏览器下载会给 exe 写上「来自 Internet」标记（`Zone.Identifier`），SmartScreen 看到这个标记、又查不到该文件的信誉记录，就会拦一次。用 PowerShell 直接下载不会写这个标记——拦人的是「文件从哪来」，不是「文件是谁做的」：
@@ -121,7 +136,7 @@ SkillM-Setup-<版本>.exe /S /D=D:\Apps\SkillM
 
 ### 卸载
 
-在「设置 → 应用」中找到 SkillM 卸载，或运行安装目录下的 `uninstall.exe`。
+在「设置 → 应用」中找到 SkillM 卸载，或运行安装目录下的 `uninstall.exe`；用 winget 装的可以 `winget uninstall SkillM.SkillM`，走的是同一个卸载程序。
 
 只删除程序目录与快捷方式，仓库内容与 `%LOCALAPPDATA%\skillm` 下的配置均保留。
 

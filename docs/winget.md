@@ -147,7 +147,7 @@ git commit -m "Update: SkillM.SkillM to 0.4.0"
 
 - 用户侧：`winget install SkillM.SkillM` / `winget upgrade SkillM.SkillM`；`winget search skillm` 靠 `Moniker` 也能命中。
 - 索引有延迟：合并到 `winget search` 能看到，通常几小时，慢的时候一天。本地 `winget source update` 能催一下。
-- 这时才可以改 README：在「安装」段加一行 `winget install SkillM.SkillM`。**合并前不要写**，否则用户照着敲会得到「找不到与输入相符的包」。
+- README 的「安装」段已提前写好这条命令，并留了一句「找不到包就先走脚本」的兜底，所以合并后不必再改文档；那句兜底在索引延迟期间也照样成立。
 - 从默认源装通常不再被 SmartScreen 拦（未签名包也多例如此），但微软没有承诺；所以 [发布.md](发布.md) 里那三条路照旧留着。
 
 ## 五、当前状态
@@ -160,4 +160,4 @@ git commit -m "Update: SkillM.SkillM to 0.4.0"
 | 本机试装 | 待做。本机已有 `D:\tools\SkillM`（0.2.0），`install --manifest` 会就地升级而不是新装；要验「全新安装」请用 Sandbox |
 | fork / PR / CLA | 未做，需要你用 GitHub 账号操作 |
 
-合并前动过的东西只有本仓库的 `tools/win/winget/` 与本文档，`README.md` 的安装段留白等待合并。
+合并前动过的东西：本仓库的 `tools/win/winget/`、本文档，以及 `README.md` 的安装段——后者已提前写上 `winget install SkillM.SkillM` 与源未同步时的兜底，合并后无需再动。
