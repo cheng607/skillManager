@@ -1,0 +1,43 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.locale.1.28.0.schema.json
+
+PackageIdentifier: SkillM.SkillM
+PackageVersion: 0.3.0
+PackageLocale: en-US
+Publisher: SkillM
+PublisherUrl: https://github.com/cheng607
+PublisherSupportUrl: https://github.com/cheng607/skillManager/issues
+PackageName: SkillM
+PackageUrl: https://github.com/cheng607/skillManager
+License: MIT
+LicenseUrl: https://github.com/cheng607/skillManager/blob/main/LICENSE
+Copyright: Copyright (c) 2026 cheng607
+ShortDescription: A skill repository manager for Windows, keeping one copy shared by many agents
+Tags:
+  - skill
+  - agent
+  - claude
+  - codex
+  - workbuddy
+  - developer-tools
+Description: |
+  SkillM is a skill repository manager for Windows.
+
+  A skill usually ends up copied into every agent tool that uses it,
+  and the copies drift apart. SkillM converges them into one
+  repository: each tool's skills directory holds only a directory
+  link into the repo, so the content exists exactly once.
+
+  Every write is previewed, applied, then read back to verify, and
+  can be rolled back to a checkpoint. The effective view answers
+  "what will this tool load right now", splitting loaded, unreadable
+  and foreign content; the matrix page lays out repo-by-tool
+  placements, so missing links are visible at a glance. Skills
+  already parked in a tool directory can be adopted into the repo,
+  and the tool gets its link back in the same transaction, so it
+  never loses access.
+
+  The desktop UI and the skillm CLI share one engine: the CLI for
+  batch work, the UI for day-to-day tidying.
+ReleaseNotesUrl: https://github.com/cheng607/skillManager/releases/tag/v0.3.0
+ManifestType: locale
+ManifestVersion: 1.28.0

@@ -308,6 +308,7 @@ skillManager/
 | [docs/交互设计.md](docs/交互设计.md) | 界面结构、视觉语言与响应式规则 |
 | [docs/cli.md](docs/cli.md) | 命令行参考与崩溃恢复流程 |
 | [docs/发布.md](docs/发布.md) | 发版流程（版本号、标签、原子推送）与安装包签名/SmartScreen 的处理 |
+| [docs/winget.md](docs/winget.md) | winget 上架：清单字段的取舍、首次提交步骤、每版跟进方式 |
 | [docs/README.md](docs/README.md) | 文档索引与**术语表**（同一事物只用一个词） |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | 构建、测试、加命令与加适配器的步骤，代码约定 |
 | [SECURITY.md](SECURITY.md) | 漏洞报告渠道与威胁模型 |

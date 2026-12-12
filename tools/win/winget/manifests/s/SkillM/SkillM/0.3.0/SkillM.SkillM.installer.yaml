@@ -1,0 +1,27 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.28.0.schema.json
+
+PackageIdentifier: SkillM.SkillM
+PackageVersion: 0.3.0
+InstallerType: nullsoft
+Scope: user
+InstallModes:
+  - interactive
+  - silent
+  - silentWithProgress
+UpgradeBehavior: install
+Dependencies:
+  PackageDependencies:
+    - PackageIdentifier: Microsoft.EdgeWebView2Runtime
+Installers:
+  - Architecture: x64
+    InstallerUrl: https://github.com/cheng607/skillManager/releases/download/v0.3.0/SkillM-Setup-0.3.0.exe
+    InstallerSha256: C83E81C9EDA2187CDCFF4672F8D4C88D5DC5F97B39657F5BF758E06E89884E8A
+    InstallerSwitches:
+      Silent: /S
+      SilentWithProgress: /S
+    AppsAndFeaturesEntries:
+      - DisplayName: SkillM
+        Publisher: SkillM
+        DisplayVersion: 0.3.0
+ManifestType: installer
+ManifestVersion: 1.28.0

@@ -1,0 +1,44 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.28.0.schema.json
+
+PackageIdentifier: SkillM.SkillM
+PackageVersion: {{VERSION}}
+PackageLocale: zh-CN
+Publisher: SkillM
+PublisherUrl: https://github.com/cheng607
+PublisherSupportUrl: https://github.com/cheng607/skillManager/issues
+PackageName: SkillM
+PackageUrl: https://github.com/cheng607/skillManager
+License: MIT
+LicenseUrl: https://github.com/cheng607/skillManager/blob/main/LICENSE
+Copyright: Copyright (c) 2026 cheng607
+ShortDescription: Windows 上的 skill 仓库管理器：一份内容，多个 Agent 共用
+Moniker: skillm
+Tags:
+  - skill
+  - agent
+  - claude
+  - codex
+  - workbuddy
+  - developer-tools
+Description: |
+  SkillM 是 Windows 上的 skill 仓库管理器。
+
+  同一份 skill 往往要在多个 Agent 工具里各存一份，
+  副本一多就会漏改。SkillM 把这些副本收敛成一个仓库，
+  工具的 skill 目录里只放指向仓库的目录链接，
+  内容永远只有一份。
+
+  每次写入都先预演、再执行，最后回读校验，
+  写坏了可以退回检查点。生效视图回答
+  「某个工具此刻会加载哪些 skill」，
+  把会加载、读不到、外部内容分开列；
+  矩阵页把仓库 × 工具的落点摊开，
+  未接入与缺链接一眼可见。
+  工具目录里已有的 skill 可以收编进仓库，
+  并在同一事务里就地接回，工具全程读得到。
+
+  桌面界面与命令行 skillm 共用同一个引擎：
+  批量场景用命令行，日常整理用界面。
+ReleaseNotesUrl: https://github.com/cheng607/skillManager/releases/tag/v{{VERSION}}
+ManifestType: defaultLocale
+ManifestVersion: 1.28.0
