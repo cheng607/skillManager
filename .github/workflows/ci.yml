@@ -60,6 +60,58 @@ jobs:
       - name: go test
         run: go test ./...
 
+  macos:
+    name: macOS 测试 / 构建 / 冒烟
+    runs-on: macos-14
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      # symlink、DirKey、flock 在 mac 上都是真的；这条让 unix 分支的行为有
+      # 真机结论，而不是只靠交叉编译。Windows 专属的 e2e 仍留在 build job。
+      - name: go test
+        run: go test ./...
+
+      # 桌面应用要 CGO + WebKit；macos-14 自带 Xcode 命令行工具，这里确认
+      # 可用性，缺了就早失败而不是等 go build 报一长串 framework 错误。
+      - name: 确认 macOS 构建工具
+        run: |
+          set -euo pipefail
+          xcode-select -p
+          command -v iconutil
+          command -v hdiutil
+
+      # macos-14 是 arm64。build.sh 从 uname -m 取架构，不传 MAC_ARCH 即 arm64。
+      - name: 构建 .app 与 dmg
+        run: bash ./build.sh dmg
+
+      # SKILLM_DESKTOP_SELFTEST=1 在 wails.Run 之前返回，不需要窗口服务器。
+      # 状态目录用 LOCALAPPDATA 隔离到 runner.temp（代码只认这个变量，
+      # 没有 SKILLM_STATE_DIR）；空状态下 doctor 回 E_REPO_MISSING 是预期答案。
+      - name: 桌面程序冒烟
+        run: |
+          set -euo pipefail
+          T="$RUNNER_TEMP/skillm-selftest"
+          rm -rf "$T" && mkdir -p "$T"
+          out=$(LOCALAPPDATA="$T" SKILLM_DESKTOP_SELFTEST=1 \
+            ./bin/SkillM.app/Contents/MacOS/SkillM)
+          echo "selftest 输出：$out"
+          echo "$out" | python3 -c "import json,sys;d=json.load(sys.stdin);assert 'ok' in d,d"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: skillm-macos-${{ github.ref_name }}
+          path: |
+            bin/*.dmg
+            bin/*.app
+          if-no-files-found: error
+          retention-days: 14
+
   build:
     name: 构建产物 / 端到端
     needs: check

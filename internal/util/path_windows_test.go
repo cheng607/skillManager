@@ -54,3 +54,61 @@ func TestRealPathThroughShortName(t *testing.T) {
 		t.Error("short and long forms must resolve to the same directory")
 	}
 }
+
+// A junction is a Windows reparse point: EvalSymlinks cannot resolve it, so
+// RealPath walks components itself and reports the target even when it is gone.
+func TestRealPathThroughJunction(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, "real", "skills")
+	link := filepath.Join(dir, "home", ".tool")
+	if err := os.MkdirAll(filepath.Dir(link), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	makeJunction(t, link, filepath.Join(dir, "real"))
+	if err := os.MkdirAll(target, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	got, exact := RealPath(filepath.Join(link, "skills"))
+	if !exact {
+		t.Fatalf("exact = false for an existing path: got %q want %q", got, target)
+	}
+	if want := Norm(target); Norm(got) != want {
+		t.Fatalf("RealPath = %q, want %q", got, want)
+	}
+	if !IsDirFollow(link) {
+		t.Fatalf("IsDirFollow(%q) = false; a junction must count as a directory", link)
+	}
+	entries, err := os.ReadDir(filepath.Dir(link))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		if e.IsDir() {
+			t.Errorf("entry %q reported IsDir=true; this test assumes junction IsDir()==false", e.Name())
+		}
+	}
+}
+
+func TestRealPathDanglingJunction(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, "gone")
+	link := filepath.Join(dir, "home", ".dangling")
+	if err := os.MkdirAll(filepath.Dir(link), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	makeJunction(t, link, target)
+	if err := os.RemoveAll(target); err != nil {
+		t.Fatal(err)
+	}
+
+	got, exact := RealPath(link)
+	if exact {
+		t.Fatalf("exact = true for a dangling junction (%q)", got)
+	}
+	// The resolved prefix is still reported, so the caller can show where the
+	// link pointed instead of the link's own path.
+	if Norm(got) != Norm(target) {
+		t.Fatalf("RealPath = %q, want the target %q", got, target)
+	}
+}

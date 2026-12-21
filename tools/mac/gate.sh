@@ -43,7 +43,7 @@ fi
     gate_status=$?
     if [ "$test_status" -ne 0 ]; then
       echo
-      echo "!! 单元测试失败（exit $test_status）——这一条比门禁更硬，先修它。"
+      echo "!! 单元测试失败（exit ${test_status}）——这一条比门禁更硬，先修它。"
       exit 9
     fi
     exit "$gate_status"

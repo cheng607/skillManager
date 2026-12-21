@@ -47,6 +47,7 @@ var doctorCodes = []struct {
 	{codes.WFrontmatter, "warn", "%d 处 frontmatter 不合法（缺 name/description 或块未闭合）"},
 	{codes.WOrphanDir, "warn", "%d 个目录在仓库里但 meta 没有登记（孤儿目录）"},
 	{codes.WLedgerOrphan, "warn", "%d 条账本条目指向的 skill 已不在 meta 里"},
+	{codes.WLinkKindMismatch, "warn", "%d 条账本投影的类型与本机不符（仓库来自另一套系统），需重新接入"},
 	{codes.WForeignEntry, "warn", "%d 个工具目录条目不属于本仓库（外部条目，不会被改动）"},
 	{codes.WUntrackedLink, "warn", "%d 条链接指向本仓库却没有账本记录（无法纳管）"},
 }
@@ -138,6 +139,23 @@ func (e *Engine) DoctorFindings() ([]doctorFinding, error) {
 				Hint: "跑 `skillm unbind` 断掉它，然后重新接入",
 			})
 		}
+	}
+
+	// --- 3b) 投影类型是否属于本机 --------------------------------------
+	// kind 是平台事实（junction/symlink），仓库从 Windows 搬到 macOS 或反向
+	// 时会与当前平台不符。按方案 §6 只提示、不自动改、不报错：账本是唯一的
+	// 所有权证明，读到不符就改写等于让程序替用户下结论；重建走既有的
+	// 「断开 → 接入」两次操作。空 kind 是早期账本遗留，跳过以免误报。
+	localKind := wop.LinkKind()
+	for _, en := range l.Entries {
+		if en.Kind == "" || en.Kind == localKind {
+			continue
+		}
+		out = append(out, doctorFinding{
+			Code: codes.WLinkKindMismatch, Level: "warn", Target: en.ID, Tool: en.Tool,
+			Msg:  "账本条目 " + en.ID + " 的投影类型 " + en.Kind + " 与本机 " + localKind + " 不符",
+			Hint: "断开后重新接入，重建本机投影；doctor 不会自动改账本",
+		})
 	}
 
 	// --- 4) 工具目录里的外部条目 ---------------------------------------

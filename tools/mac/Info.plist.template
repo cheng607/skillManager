@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleName</key>
+	<string>SkillM</string>
+	<key>CFBundleDisplayName</key>
+	<string>SkillM</string>
+	<key>CFBundleIdentifier</key>
+	<string>com.skillm.desktop</string>
+	<!-- @VERSION@ is replaced by build.sh from the repo-root VERSION file.
+	     Never hand-edit this file with a literal version: VERSION is the only
+	     source of truth, and version_test.go checks the rendered result. -->
+	<key>CFBundleShortVersionString</key>
+	<string>@VERSION@</string>
+	<key>CFBundleVersion</key>
+	<string>@VERSION@</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleExecutable</key>
+	<string>SkillM</string>
+	<key>CFBundleIconFile</key>
+	<string>appicon</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>11.0</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<!-- The repo may live in Desktop/Documents/Downloads; macOS then asks for
+	     TCC consent on first access. Declare the reason so the prompt is not a
+	     bare "SkillM wants to access files". -->
+	<key>NSDesktopFolderUsageDescription</key>
+	<string>SkillM 需要读取放在桌面的 skill 仓库。</string>
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>SkillM 需要读取放在文稿里的 skill 仓库。</string>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>SkillM 需要读取放在下载里的 skill 仓库。</string>
+</dict>
+</plist>

@@ -50,6 +50,11 @@ const (
 	VerifyFailed    Code = "E_VERIFY_FAILED"
 	RecoveryPending Code = "E_RECOVERY_PENDING"
 	BatchItem       Code = "E_BATCH_ITEM"
+	// PlanPlatformMismatch is a plan written on the other OS: its link ops
+	// carry a kind (junction/symlink) this machine cannot execute. Replaying
+	// it would run mklink on macOS or ln on Windows, so it is refused before
+	// any op executes.
+	PlanPlatformMismatch Code = "E_PLAN_PLATFORM_MISMATCH"
 
 	// Projections and paths: one entry drifted or is occupied.
 	LinkFailed   Code = "E_LINK_FAILED"
@@ -107,6 +112,11 @@ const (
 	// failures: the write is legal, the outcome is not guaranteed.
 	WAdapterUnverified Code = "W_ADAPTER_UNVERIFIED"
 	WManifestIsLink    Code = "W_MANIFEST_IS_LINK"
+	// WLinkKindMismatch is a ledger entry recorded on the other OS. The repo
+	// was moved between systems; its projections need rebuilding, but the
+	// ledger is the only proof of ownership, so doctor only advises and never
+	// rewrites the kind on its own.
+	WLinkKindMismatch Code = "W_LINK_KIND_MISMATCH"
 )
 
 // Info is one row of the registry. Desc says when a user sees the code; Fix is
@@ -133,6 +143,7 @@ var all = []Info{
 	{Locked, "另一个实例持有写锁", "等它写完；确认进程已死后用 recover 清锁", ExitNeedsHuman},
 
 	{PlanStale, "计划已消费，或与当前状态不符（外部改动）", "重新预演", ExitNeedsHuman},
+	{PlanPlatformMismatch, "计划来自另一种操作系统：里面的链接类型本机无法执行", "在本机重新预演；不要重放旧计划", ExitNeedsHuman},
 	{PrecheckFailed, "执行前复核失败：目标已存在或被外部改动", "重新预演并核对磁盘", ExitNeedsHuman},
 	{VerifyFailed, "回读与计划不一致；能补偿的已自动回滚", "展示差异，人工确认后重试", ExitNeedsHuman},
 	{RecoveryPending, "存在未完成的写事务，所有 apply 被阻断", "recover status，再选择回滚或保留", ExitNeedsHuman},
@@ -166,6 +177,7 @@ var all = []Info{
 	{GitMissing, "PATH 里没有 git 可执行文件", "安装 git 或加入 PATH", ExitFailure},
 	{GitCloneFailed, "克隆失败：URL/ref 非法、网络中断，或在 2 分钟内未完成", "修地址或网络后重试；超大仓库先在本地 git clone，再用「放入仓库」导入", ExitFailure},
 
+	{WLinkKindMismatch, "账本里的投影类型与本机不符（仓库搬到了另一套系统）", "断开后重新接入，重建本机投影；doctor 不会自动改账本", ExitOK},
 	{WMetaGhost, "meta 里登记了 skill，仓库里没有对应目录", "把目录放回仓库，或删除该元数据", ExitOK},
 	{WSkillNoManifest, "skill 目录里没有 SKILL.md，工具读不到它", "补 SKILL.md", ExitOK},
 	{WFrontmatter, "frontmatter 不合法（缺 name/description 或块未闭合）", "修正 frontmatter", ExitOK},

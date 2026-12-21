@@ -1,18 +1,24 @@
 #!/usr/bin/env bash
-# Build the desktop app and, on request, the Windows installer.
+# Build the desktop app and, on request, the platform installers.
 #
+# Windows（默认，原样保留）：
 #   ./build.sh          bin/SkillM.exe 桌面应用（默认）
 #   ./build.sh setup    bin/SkillM-Setup-<版本>.exe 安装包（会先建应用）
 #   ./build.sh cli      bin/cli/skillm.exe 终端 CLI（脚本、CI 用）
 #   ./build.sh dev      bin/cli/ + bin/dev/skillmui.exe 浏览器预览壳（开发前端用）
 #   ./build.sh all      app + cli + dev（不含安装包，需要 NSIS）
+# macOS（新增）：
+#   ./build.sh mac      $OUT/SkillM.app（桌面应用，go build + 手工 bundle）
+#   ./build.sh dmg      $OUT/SkillM-<版本>-macos-<arch>.dmg（先 mac 再 hdiutil）
 #
 # 环境变量：
 #   OUT        输出根目录，默认 bin（e2e 用它把产物丢进临时目录，不弄脏 bin/）
 #   VERSION    覆盖版本号，默认读仓库根的 VERSION 文件（单一源，别在这里写死）
 #   MAKENSIS   makensis.exe 路径，默认去 NSIS 的安装目录找
+#   MAC_ARCH   mac 目标架构 arm64/amd64，默认取本机 uname -m（交叉编译要装对应 SDK）
 #
-# 桌面应用需要 CGO + WebView2 运行时；cli 与 dev 都是纯 Go，不需要 cgo。
+# Windows 桌面应用需要 CGO + WebView2 运行时；mac 桌面应用需要 CGO + Xcode
+# 命令行工具（WebKit 由系统提供）；cli 与 dev 都是纯 Go，不需要 cgo。
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -34,11 +40,14 @@ STAMP="-X skillm/internal/version.Version=$VERSION -X skillm/internal/version.Co
 WHAT=${1:-app}
 case "$WHAT" in
   app|setup|cli|dev|all) ;;
-  *) echo "usage: ./build.sh [app|setup|cli|dev|all]" >&2; exit 2 ;;
+  mac|dmg)
+    [ "$(uname -s)" = "Darwin" ] || { echo "mac/dmg 只能在 macOS 上构建" >&2; exit 2; }
+    ;;
+  *) echo "usage: ./build.sh [app|setup|cli|dev|all|mac|dmg]" >&2; exit 2 ;;
 esac
 
 build_app() {
-  echo "[app] $OUT/SkillM.exe（桌面应用 $VERSION，双击即用）"
+  echo "[app] $OUT/SkillM.exe（桌面应用 ${VERSION}，双击即用）"
   mkdir -p "$OUT"
   # -tags desktop,production 是硬要求：漏掉会链进 Wails 的桩代码，双击只弹
   # 「Wails applications will not build without the correct build tags」，窗口永不出。
@@ -47,7 +56,7 @@ build_app() {
 }
 
 build_cli() {
-  echo "[cli] $OUT/cli/skillm.exe（终端 CLI $VERSION，脚本/CI 用）"
+  echo "[cli] $OUT/cli/skillm.exe（终端 CLI ${VERSION}，脚本/CI 用）"
   mkdir -p "$OUT/cli"
   go build -ldflags "-w -s $STAMP" -o "$OUT/cli/skillm.exe" ./cmd/skillm
 }
@@ -57,6 +66,71 @@ build_dev() {
   echo "[dev] $OUT/dev/skillmui.exe（浏览器预览壳，仅开发用）"
   mkdir -p "$OUT/dev"
   go build -o "$OUT/dev/skillmui.exe" ./cmd/skillmui
+}
+
+# macOS 桌面应用：go build 出 Mach-O，再手工包成 .app。
+# 不用 wails CLI：web/ 已经用 go:embed 链进二进制，wails.Run 只是壳；wails
+# build 能自动生成的 Info.plist/.icns 在这里由模板 + iconutil 生成，避免为了
+# 打包再装一个 CLI（本机与 CI 都不必）。
+build_mac() {
+  local arch=${MAC_ARCH:-}
+  if [ -z "$arch" ]; then
+    case "$(uname -m)" in
+      arm64) arch=arm64 ;;
+      x86_64) arch=amd64 ;;
+      *) echo "不识别的架构 $(uname -m)，请用 MAC_ARCH=arm64|amd64 指定" >&2; exit 2 ;;
+    esac
+  fi
+  case "$arch" in
+    arm64|amd64) ;;
+    *) echo "MAC_ARCH 只能是 arm64 或 amd64，收到 $arch" >&2; exit 2 ;;
+  esac
+
+  echo "[mac] $OUT/SkillM.app（桌面应用 ${VERSION}，${arch}）"
+  mkdir -p "$OUT"
+  local app="$OUT/SkillM.app"
+  rm -rf "$app"
+  mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+
+  # 版本号仍然只有 VERSION 一处手写：Info.plist 从模板 sed 注入，不提交
+  # 一个手改过的 plist。占位符用 @VERSION@，与模板一一对应。
+  [ -f tools/mac/Info.plist.template ] || { echo "找不到 tools/mac/Info.plist.template" >&2; exit 1; }
+  sed "s/@VERSION@/$VERSION/g" tools/mac/Info.plist.template > "$app/Contents/Info.plist"
+
+  # 图标：sips 从 1024 的 png 生成 iconset 各尺寸，iconutil 合成 icns。
+  # 这一步需要 macOS 自带的 sips/iconutil，Windows 构建不会走到这里。
+  local iconset="$OUT/.skillm-iconset.iconset"
+  rm -rf "$iconset" && mkdir -p "$iconset"
+  for s in 16 32 128 256 512; do
+    sips -z "$s" "$s" build/appicon.png --out "$iconset/icon_${s}x${s}.png" >/dev/null
+    sips -z "$((s*2))" "$((s*2))" build/appicon.png --out "$iconset/icon_${s}x${s}@2x.png" >/dev/null
+  done
+  iconutil -c icns "$iconset" -o "$app/Contents/Resources/appicon.icns"
+  rm -rf "$iconset"
+
+  # -tags desktop,production 是硬要求（与 Windows 一致：漏掉链进 Wails 桩代码）。
+  # -H windowsgui 只适用 Windows，这里绝不能带。
+  # CGO_LDFLAGS 补链 UniformTypeIdentifiers：wails 的 darwin 前端引用了 UTType，
+  #  macOS 15 SDK 起不再由 Foundation 间接导出，不显式链会报 _OBJC_CLASS_$_UTType
+  #  undefined。Xcode 命令行工具提供 WebKit 等其余 framework。
+  echo "[mac] 编译 Mach-O（${arch}），补齐 UniformTypeIdentifiers"
+  CGO_ENABLED=1 CGO_LDFLAGS="-framework UniformTypeIdentifiers" \
+    GOOS=darwin GOARCH="$arch" \
+    go build -tags "desktop,production" -ldflags "-w -s $STAMP" -o "$app/Contents/MacOS/SkillM" .
+}
+
+build_dmg() {
+  command -v hdiutil >/dev/null || { echo "dmg 打包需要 macOS 的 hdiutil" >&2; exit 1; }
+  build_mac
+  local arch
+  arch=${MAC_ARCH:-}
+  if [ -z "$arch" ]; then
+    case "$(uname -m)" in arm64) arch=arm64 ;; x86_64) arch=amd64 ;; *) arch=unknown ;; esac
+  fi
+  local dmg="$OUT/SkillM-$VERSION-macos-$arch.dmg"
+  echo "[dmg] $dmg"
+  rm -f "$dmg"
+  hdiutil create -volname "SkillM" -srcfolder "$OUT/SkillM.app" -ov -format UDZO "$dmg"
 }
 
 build_setup() {
@@ -87,7 +161,14 @@ case "$WHAT" in
   cli) build_cli ;;
   dev) build_dev ;;
   all) build_app; build_cli; build_dev ;;
+  mac) build_mac ;;
+  dmg) build_dmg ;;
 esac
 
 echo "--- $OUT"
-find "$OUT" -name '*.exe' -maxdepth 3 -printf '%p  %s bytes\n' 2>/dev/null || ls -R "$OUT"
+# macOS 的 find 没有 -printf；两种平台都列出产物，Windows 保留字节数。
+if command -v stat >/dev/null 2>&1 && [ "$(uname -s)" = "Darwin" ]; then
+  find "$OUT" -maxdepth 3 \( -name '*.exe' -o -name '*.app' -o -name '*.dmg' \) -exec sh -c 'printf "%s  %s bytes\n" "$1" "$(stat -f%z "$1" 2>/dev/null || echo dir)"' _ {} \;
+else
+  find "$OUT" -name '*.exe' -maxdepth 3 -printf '%p  %s bytes\n' 2>/dev/null || ls -R "$OUT"
+fi

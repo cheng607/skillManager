@@ -1,4 +1,4 @@
-# 发版：推一个 v* 标签，自动出安装包、免安装程序与校验和，并建 GitHub Release。
+# 发版：推一个 v* 标签，自动出 Windows 安装包与 macOS dmg，汇总校验和并建一个 Release。
 #
 # 为什么单独一个工作流而不是塞进 ci.yml：CI 是每次推送都跑的质量门，发版是
 # 「按一次就对外」的动作。两者的触发条件、权限（这里要 contents: write）和
@@ -7,6 +7,9 @@
 # 版本号仍然只有 VERSION 文件一处手写。标签必须与它一致，不一致直接失败——
 # 这是唯一能挡住「发了 0.2.0 的包、二进制里写着 0.1.9」的地方，因为 ldflags
 # 注入的是 VERSION 文件的值，而不是标签名的值。
+#
+# 三个构建/校验 job 全部成功后，release job 才建一次 Release：绝不让两个 job
+# 各自 gh release create 互相覆盖。
 name: Release
 
 on:
@@ -25,13 +28,15 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  release:
-    name: 构建并发布
+  windows:
+    name: 构建 Windows 产物
     runs-on: windows-latest
     timeout-minutes: 30
     defaults:
       run:
         shell: bash
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -41,6 +46,7 @@ jobs:
       # 版本一致性放在最前面：后面每一条都是几分钟的构建，让一个写错的标签
       # 在三分钟内失败，而不是在产物出来之后。
       - name: 版本一致性
+        id: version
         run: |
           set -euo pipefail
           V=$(tr -d '[:space:]' < VERSION)
@@ -48,6 +54,7 @@ jobs:
             echo "VERSION 不是 x.y.z：$V" >&2
             exit 1
           fi
+          echo "version=$V" >> "$GITHUB_OUTPUT"
           echo "REL_VERSION=$V" >> "$GITHUB_ENV"
           echo "VERSION 文件 = $V"
 
@@ -131,17 +138,13 @@ jobs:
           echo "selftest 输出：$out"
           echo "$out" | python -c "import json,sys;d=json.load(sys.stdin);assert 'ok' in d,d"
 
-      - name: 归拢产物与校验和
+      - name: 归拢 Windows 产物
         run: |
           set -euo pipefail
           setup="bin/SkillM-Setup-$REL_VERSION.exe"
-          if [ ! -f "$setup" ]; then
-            echo "缺少 $setup，bin/ 实际内容：" >&2
+          if [ ! -f "$setup" ] || [ ! -f bin/SkillM.exe ]; then
+            echo "缺少 Windows 产物，bin/ 实际内容：" >&2
             ls -R bin >&2
-            exit 1
-          fi
-          if [ ! -f bin/SkillM.exe ]; then
-            echo "缺少 bin/SkillM.exe" >&2
             exit 1
           fi
           # 安装包塞了压缩后的应用，正常在 1 MB 以上；几百字节说明 makensis 静默失败了。
@@ -150,45 +153,141 @@ jobs:
             echo "安装包只有 $size 字节，构建有问题" >&2
             exit 1
           fi
-
           mkdir -p dist
-          cp "$setup" dist/
-          cp bin/SkillM.exe dist/
+          cp "$setup" bin/SkillM.exe dist/
           cd dist
-          sha256sum *.exe | tee SHA256SUMS.txt
-
-          {
-            echo "### SkillM $REL_VERSION"
-            echo ""
-            echo "| 文件 | 大小 |"
-            echo "|---|---|"
-            for f in *.exe; do
-              printf '| `%s` | %s bytes |\n' "$f" "$(stat -c%s "$f")"
-            done
-            echo ""
-            echo '```'
-            cat SHA256SUMS.txt
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
+          sha256sum *.exe > SHA256SUMS.txt
+          cat SHA256SUMS.txt
 
       - uses: actions/upload-artifact@v4
         with:
-          # 不用 env.REL_VERSION：GITHUB_ENV 写进去的变量不在 env 上下文里，
-          # 表达式会静默变成空串。ref_name 在标签触发时就是 v0.2.0。
-          name: skillm-${{ github.ref_name }}
+          name: skillm-windows-${{ github.ref_name }}
           path: dist/*
           if-no-files-found: error
           retention-days: 14
 
+  macos:
+    name: 构建 macOS 产物
+    runs-on: macos-14
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: 版本一致性
+        run: |
+          set -euo pipefail
+          V=$(tr -d '[:space:]' < VERSION)
+          if ! [[ "$V" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "VERSION 不是 x.y.z：$V" >&2
+            exit 1
+          fi
+          if [ "${{ github.ref_type }}" = "tag" ]; then
+            T="${{ github.ref_name }}"
+            [ "$T" = "v$V" ] || { echo "标签 $T 与 VERSION（$V）不一致" >&2; exit 1; }
+          fi
+          echo "VERSION = $V"
+
+      - name: 单元测试
+        run: go test ./...
+
+      - name: 确认 macOS 构建工具
+        run: |
+          set -euo pipefail
+          xcode-select -p
+          command -v iconutil
+          command -v hdiutil
+
+      # macos-14 是 arm64；build.sh 从 uname -m 取架构（arm64）。
+      - name: 构建 .app 与 dmg
+        run: bash ./build.sh dmg
+
+      # SKILLM_DESKTOP_SELFTEST=1 在 wails.Run 之前返回，不需要窗口服务器。
+      # 状态目录用 LOCALAPPDATA 隔离到 runner.temp（代码只认这个变量）；空状态
+      # 下 doctor 回 E_REPO_MISSING 是预期答案。
+      - name: 桌面程序冒烟
+        run: |
+          set -euo pipefail
+          T="$RUNNER_TEMP/skillm-selftest"
+          rm -rf "$T" && mkdir -p "$T"
+          out=$(LOCALAPPDATA="$T" SKILLM_DESKTOP_SELFTEST=1 \
+            ./bin/SkillM.app/Contents/MacOS/SkillM)
+          echo "selftest 输出：$out"
+          echo "$out" | python3 -c "import json,sys;d=json.load(sys.stdin);assert 'ok' in d,d"
+
+      - name: 归拢 macOS 产物
+        run: |
+          set -euo pipefail
+          V=$(tr -d '[:space:]' < VERSION)
+          dmg=$(ls bin/SkillM-*-macos-*.dmg 2>/dev/null | head -1)
+          [ -n "$dmg" ] || { echo "找不到 dmg，bin/ 内容：" >&2; ls -R bin >&2; exit 1; }
+          size=$(stat -f%z "$dmg")
+          if [ "$size" -lt 1000000 ]; then
+            echo "dmg 只有 $size 字节，构建有问题" >&2
+            exit 1
+          fi
+          hdiutil verify "$dmg"
+          mkdir -p dist
+          cp "$dmg" dist/
+          cd dist
+          shasum -a 256 *.dmg > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: skillm-macos-${{ github.ref_name }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 14
+
+  release:
+    name: 建 Release
+    needs: [windows, macos]
+    runs-on: ubuntu-latest
+    if: github.ref_type == 'tag'
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          pattern: skillm-*-${{ github.ref_name }}
+
+      # download-artifact 把每个 artifact 放进自己的子目录。先把发行文件
+      # 展平到 dist 根（丢掉各 job 自己算的那份 SHA256SUMS.txt），再统一算
+      # 一份总表——这样文件展平后校验和里的名字与最终发布名一致。
+      - name: 展平产物并合并校验和
+        run: |
+          set -euo pipefail
+          cd dist
+          # 只搬子目录里的文件到根，跳过根目录自身的文件（避免 mv 到自身）。
+          for d in */; do
+            [ -d "$d" ] || continue
+            find "$d" -type f -name 'SHA256SUMS.txt' -delete
+            find "$d" -type f -exec mv -t . {} +
+          done
+          find . -mindepth 1 -type d -empty -delete
+          # 先取文件列表到变量，再把 sum 写进 SHA256SUMS.txt——否则重定向
+          # 先建了空文件，会把自己（空串的哈希）也算进去。
+          files=$(find . -maxdepth 1 -type f -printf '%f\n' | sort)
+          echo "$files" | xargs sha256sum > SHA256SUMS.txt
+          echo "合并后的校验和："
+          cat SHA256SUMS.txt
+          echo "发布文件："
+          ls -la
+
       # Release 正文 = 固定的安装说明（仓库里可评审）+ GitHub 自动生成的变更列表。
       # 自动列表按提交与 PR 标题生成，比手写 CHANGELOG 更不容易过期。
       - name: 生成发布说明
-        if: github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          sed "s/{{VERSION}}/$REL_VERSION/g" .github/release-notes.md > body.md
+          sed "s/{{VERSION}}/${{ needs.windows.outputs.version }}/g" .github/release-notes.md > body.md
           gh api --method POST "repos/${{ github.repository }}/releases/generate-notes" \
             -f tag_name="${{ github.ref_name }}" --jq .body > auto.md
           if [ -s auto.md ]; then
@@ -196,14 +295,13 @@ jobs:
           fi
 
       - name: 创建 Release
-        if: github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           # --verify-tag：标签必须已经存在，避免 gh 悄悄在默认分支上新建一个。
           gh release create "${{ github.ref_name }}" \
-            dist/*.exe dist/SHA256SUMS.txt \
-            --title "SkillM $REL_VERSION" \
+            dist/*.exe dist/*.dmg dist/SHA256SUMS.txt \
+            --title "SkillM ${{ needs.windows.outputs.version }}" \
             --notes-file body.md \
             --verify-tag

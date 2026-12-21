@@ -1,10 +1,18 @@
 ## 安装
 
-| 文件 | 用途 |
-|---|---|
-| `SkillM-Setup-{{VERSION}}.exe` | 安装包。双击走向导，按当前用户安装，不需要管理员权限，装完登记到「设置 → 应用」 |
-| `SkillM.exe` | 免安装。单文件，引擎与界面都链在里面，放哪都能跑 |
-| `SHA256SUMS.txt` | 上面两个文件的 SHA-256 |
+按平台与芯片选一个文件：
+
+| 平台 | 芯片 | 文件 | 首次打开 |
+|---|---|---|---|
+| Windows 10/11 x64 | Intel / AMD | `SkillM-Setup-{{VERSION}}.exe` | 双击走向导，按当前用户安装，不需要管理员权限，装完登记到「设置 → 应用」 |
+| Windows 10/11 x64 | Intel / AMD | `SkillM.exe` | 免安装单文件，放哪都能跑；若 SmartScreen 拦截见下方「不想看到…」 |
+| macOS 11+ | Apple Silicon (M1~M4) | `SkillM-{{VERSION}}-macos-arm64.dmg` | 双击挂载，把 SkillM 拖进「应用程序」，从启动台打开 |
+| macOS 11+ | Intel | `SkillM-{{VERSION}}-macos-amd64.dmg` | 同上 |
+| 全部 | — | `SHA256SUMS.txt` | 上面所有文件的 SHA-256，命令行校验用 |
+
+macOS 首次打开若提示「无法验证开发者」（未签名、未公证）：在「应用程序」里**右键 → 打开**，弹窗里再点「打开」即可；或在终端执行 `xattr -d com.apple.quarantine /Applications/SkillM.app` 去掉下载隔离标记。这是个人项目不买 Apple 开发者证书的取舍，校验和仍能证明文件未被篡改。
+
+仓库建议放在 `~/Skills` 这类不受 TCC 保护的位置；放桌面/文稿/下载时 macOS 首次访问会弹授权框，属正常现象。
 
 静默安装（脚本或批量部署）：
 
@@ -16,8 +24,17 @@ SkillM-Setup-{{VERSION}}.exe /S /D=D:\Apps\SkillM
 
 ## 校验
 
+Windows（PowerShell）：
+
 ```powershell
 certutil -hashfile SkillM-Setup-{{VERSION}}.exe SHA256
+```
+
+macOS（终端，在 dmg 所在目录）：
+
+```bash
+shasum -a 256 SkillM-{{VERSION}}-macos-arm64.dmg
+# 或一次性校验全部：sha256sum -c SHA256SUMS.txt
 ```
 
 与 `SHA256SUMS.txt` 里的值比对。
@@ -42,10 +59,11 @@ irm https://raw.githubusercontent.com/cheng607/skillManager/main/tools/win/insta
 
 ## 运行要求
 
-Windows 10 / 11 x64；WebView2 运行时（Windows 11 自带，Windows 10 可能需要单独安装）。仓库必须放在本地 NTFS 分区，不能是网络盘。
+- Windows 10 / 11 x64；WebView2 运行时（Windows 11 自带，Windows 10 可能需要单独安装）。仓库必须放在本地 NTFS 分区，不能是网络盘。
+- macOS 11+；Apple Silicon 选 arm64 包，Intel 选 amd64 包。界面用系统 WebKit，无需额外运行时。仓库放本地磁盘，建议避开 `~/Desktop`、`~/Documents`、`~/Downloads` 以免 TCC 授权弹窗。
 
 ## 说明
 
-- 引擎与界面都在 `SkillM.exe` 一个文件里，没有需要配对安装的第二个二进制。
-- `bin/cli/skillm.exe` 不是发行产物：它是给脚本和 CI 用的构建目标，`./build.sh cli` 自行生成。
-- 版本号来自仓库根的 `VERSION` 文件，安装包文件名、二进制里的版本与标签三者一致才允许发布。
+- 引擎与界面都在单个二进制里（Windows 的 `SkillM.exe` / mac 的 `SkillM.app`），没有需要配对安装的第二个程序。
+- CLI 不是发行产物：它是给脚本和 CI 用的构建目标，`./build.sh cli` 自行生成。
+- 版本号来自仓库根的 `VERSION` 文件，产物文件名、二进制/Info.plist 里的版本与标签三者一致才允许发布。

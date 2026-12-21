@@ -114,6 +114,27 @@ func planKindMismatch(id, got, want string) error {
 	return errf(codes.PlanStale, "plan %s is a %s plan, not %s %s plan", id, got, article(want), want)
 }
 
+// planLinkKindMismatch returns the first link kind in a plan that cannot be
+// executed on this machine, or "" when the plan is platform-neutral. kind is a
+// platform fact (junction on Windows, symlink on macOS): a plan carried over
+// from the other OS would try to create the wrong link type. Only link ops
+// carry a platform kind; an empty kind is an older plan written before the
+// field existed and is treated as neutral rather than rejected.
+func planLinkKindMismatch(p *model.Plan) string {
+	local := wop.LinkKind()
+	for _, op := range p.Ops {
+		if (op.Op == "link.create" || op.Op == "link.remove") && op.Kind != "" && op.Kind != local {
+			return op.Kind
+		}
+	}
+	return ""
+}
+
+func planPlatformMismatch(id, foreign string) error {
+	return errf(codes.PlanPlatformMismatch,
+		"plan %s was written for %s links, but this machine uses %s; re-preview here", id, foreign, wop.LinkKind())
+}
+
 func article(kind string) string {
 	if kind == "" {
 		return "a"
@@ -139,12 +160,18 @@ func (e *Engine) planForApply(id, kind string, replay any) (*model.Plan, []model
 		if p.Kind != kind {
 			return nil, nil, planKindMismatch(id, p.Kind, kind)
 		}
+		if foreign := planLinkKindMismatch(p); foreign != "" {
+			return nil, nil, planPlatformMismatch(id, foreign)
+		}
 		return p, nil, nil
 	}
 	c, consumedErr := e.Store.LoadConsumedPlan(id)
 	if consumedErr == nil {
 		if c.Plan.Kind != kind {
 			return nil, nil, planKindMismatch(id, c.Plan.Kind, kind)
+		}
+		if foreign := planLinkKindMismatch(&c.Plan); foreign != "" {
+			return nil, nil, planPlatformMismatch(id, foreign)
 		}
 		if len(c.Result) > 0 {
 			// Best effort: a receipt from an older build may carry fields this

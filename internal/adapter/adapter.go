@@ -670,6 +670,18 @@ func unsafeDetectDir(raw string) bool {
 				return true
 			}
 		}
+	} else if strings.HasPrefix(norm, "/") {
+		// macOS has no drive letter, but the same rule applies: an adapter must
+		// never create links in an OS-owned directory. /private is deliberately
+		// absent: TMPDIR and t.TempDir() live under /private/var on a Mac.
+		top := strings.Split(strings.TrimPrefix(norm, "/"), "/")[0]
+		for _, sys := range []string{
+			"system", "library", "applications", "usr", "bin", "sbin", "opt", "dev",
+		} {
+			if top == sys {
+				return true
+			}
+		}
 	}
 	// Never let an adapter write into skillm's own state.
 	if root, err := util.LocalDir(); err == nil {

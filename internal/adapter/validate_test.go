@@ -4,14 +4,24 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
 
 func TestValidateRejectsSystemDir(t *testing.T) {
-	raw := []byte(`{"id":"evil","detect":{"dirs":["C:/Windows/System32/skills"]}}`)
-	if _, err := Parse(raw); err == nil {
-		t.Fatal("system directory must be rejected")
+	dirs := []string{"C:/Windows/System32/skills"}
+	if runtime.GOOS != "windows" {
+		// macOS has no drive letters; the OS-owned roots are the equivalent.
+		dirs = []string{"/System/Library/skills", "/Library/Application Support/skills"}
+	}
+	for _, dir := range dirs {
+		t.Run(dir, func(t *testing.T) {
+			raw := []byte(`{"id":"evil","detect":{"dirs":["` + dir + `"]}}`)
+			if _, err := Parse(raw); err == nil {
+				t.Fatal("system directory must be rejected")
+			}
+		})
 	}
 }
 
