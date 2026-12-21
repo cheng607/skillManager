@@ -222,7 +222,7 @@ func deferredByThisVersion(a *adapter.Adapter) []string {
 		out = append(out, "单点禁用（写 "+a.Disable.File+"）尚未实现：当前停用只能移除投影")
 	}
 	for _, m := range append([]string{a.Link.Preferred}, a.Link.Fallback...) {
-		if m == "copy" {
+		if m == adapter.ModeCopy {
 			out = append(out, "copy 部署尚未实现：现在只会建链接，要求副本的工具按「不支持接入」处理")
 			break
 		}
@@ -321,7 +321,7 @@ func scanToolSkills(a *adapter.Adapter) ([]effFound, error) {
 // declares. Only the probed one is scanned; the rest say what they are instead
 // of pretending to be part of the view.
 func effectiveDirs(a *adapter.Adapter, readers map[string][]string) []EffectiveDir {
-	out := make([]EffectiveDir, 0, len(a.Detect.Dirs))
+	out := make([]EffectiveDir, 0, len(a.Dirs()))
 	seen := map[string]bool{}
 	add := func(d EffectiveDir) {
 		key := physKey(d.Resolved)

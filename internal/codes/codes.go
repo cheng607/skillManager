@@ -124,7 +124,7 @@ type Info struct {
 var all = []Info{
 	{Usage, "命令或参数不成立：未知命令/flag、缺参数、非法取值", "按提示修正命令后重试", ExitUsage},
 
-	{State, "机器级状态不可用：config.json 损坏、状态目录不可写", "检查 %LOCALAPPDATA%/skillm 权限；或重建 config.json", ExitFailure},
+	{State, "机器级状态不可用：config.json 损坏、状态目录不可写", "检查状态目录权限（Windows: %LOCALAPPDATA%/skillm；macOS: ~/Library/Application Support/skillm）；或重建 config.json", ExitFailure},
 	{Internal, "未预期的内部错误（含被兜住的 panic），通常意味着代码缺陷", "记录 taskId 提 issue；栈在 stderr；先用 doctor 看状态", ExitFailure},
 	{Core, "预览壳无法与核心进程通信（启动失败或输出非 JSON）", "重开窗口；用 CLI 复核同一条命令", ExitFailure},
 	{Forbidden, "预览壳拒绝了请求：来源、令牌或方法不合法", "从界面发起，或带本进程令牌调用", ExitFailure},
@@ -171,7 +171,7 @@ var all = []Info{
 	{WFrontmatter, "frontmatter 不合法（缺 name/description 或块未闭合）", "修正 frontmatter", ExitOK},
 	{WOrphanDir, "仓库里有目录但 meta 没有登记", "用「放入仓库」重新导入，或移出仓库", ExitOK},
 	{WLedgerOrphan, "账本条目指向的 skill 已不在 meta 里", "verify 后解除该登记", ExitOK},
-	{WForeignEntry, "工具目录里有不属于本仓库的条目", "不处理：skillm 不会改动外部条目", ExitOK},
+	{WForeignEntry, "工具目录里有不属于本仓库的条目", "不自动处理：用「刷新仓库」（intake scan）纳入，或保持外部条目", ExitOK},
 	{WUntrackedLink, "链接指向本仓库却没有账本记录", "重新 bind 纳管，或保持外部链接", ExitOK},
 	{WDrift, "有投影发生漂移", "运行 verify 查看明细", ExitOK},
 	{WStaleLock, "锁的持有进程已死", "recover status 清理", ExitOK},

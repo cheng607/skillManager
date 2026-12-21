@@ -33,7 +33,7 @@ func BuildIndex() *Index {
 }
 
 func (ix *Index) register(a *Adapter) {
-	for _, raw := range a.Detect.Dirs {
+	for _, raw := range a.Dirs() {
 		p, err := util.Abs(expandPath(raw))
 		if err != nil || !util.IsDirFollow(p) {
 			continue
@@ -127,7 +127,7 @@ func (ix *Index) Missing(covered map[string]bool) []Discovery {
 		}
 		a := ix.byID[id]
 		out = append(out, Discovery{
-			ID: a.ID, Name: a.Name, Dirs: a.Detect.Dirs, ActiveDir: a.SkillsDir,
+			ID: a.ID, Name: a.Name, Dirs: a.Dirs(), ActiveDir: a.SkillsDir,
 			SkillCount: CountSkills(a.SkillsDir), Known: a.Source == "builtin",
 			Source: "adapter", AdapterID: a.ID, AdapterSource: a.Source,
 			AdapterPath: a.Path, SkillsDir: a.SkillsDir, Configured: true,

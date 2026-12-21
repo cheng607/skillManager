@@ -521,7 +521,7 @@ func (e *Engine) SkillAddPlan(srcRaw, as string, move, replace bool) (*model.Pla
 		// (remove the link, then move the folder back).
 		if back.Path != "" {
 			ops = append(ops, model.WriteOp{
-				Op: "link.create", Path: back.Path, Target: dst, Kind: "junction",
+				Op: "link.create", Path: back.Path, Target: dst, Kind: wop.LinkKind(),
 				Precheck: model.Precheck{NotExists: true},
 				Note:     fmt.Sprintf(`mklink /J "%s" "%s"`, back.Path, dst),
 			})
@@ -572,7 +572,7 @@ func (e *Engine) adoptBacklink(src, name string) *adoptBack {
 			continue
 		}
 		back := &adoptBack{Tool: a.ID, ToolName: a.Name}
-		if a.Link.Preferred == "copy" {
+		if a.CopyOnly() {
 			// Saying "接不回去" without the reason reads like a bug; the reason
 			// is that this tool wants copies, and this version only makes links.
 			back.Note = "该工具要求 copy 部署，本版本只会建链接"
@@ -706,7 +706,7 @@ func (e *Engine) SkillAddApply(planID string) (*SkillAddOut, error) {
 		l.RepoID = repoID
 		entry := model.Entry{
 			ID: name + "@" + plan.Payload["backTool"], Skill: name, Tool: plan.Payload["backTool"],
-			Path: linkPath, Kind: "junction", Target: plan.Payload["target"],
+			Path: linkPath, Kind: wop.LinkKind(), Target: plan.Payload["target"],
 			ContentHash: backHash, Ignore: backIgnore, CreatedAt: util.Now(), Checkpoint: planID,
 		}
 		replaced, prevEntry, hadEntry := false, model.Entry{}, false
@@ -836,7 +836,7 @@ func (e *Engine) ToolList(rescan bool) (*ToolListOut, error) {
 		it := HiddenToolRow{ID: id}
 		if a, err := adapter.Builtin(id); err == nil {
 			it.Name = a.Name
-			it.Dirs = a.Detect.Dirs
+			it.Dirs = a.Dirs()
 		}
 		hidden = append(hidden, it)
 	}
@@ -851,12 +851,12 @@ func (e *Engine) loadTool(id string) (*adapter.Adapter, error) {
 	if err := a.Probe(); err != nil {
 		return nil, err
 	}
-	if a.Link.Preferred == "copy" {
+	if a.CopyOnly() {
 		// Declared is not implemented. Saying "copy is forbidden" would misstate
 		// the reason: the schema allows it precisely so an adapter can describe a
 		// tool honestly, and the missing half is our executor, not the tool.
 		return nil, errf(codes.UnsupportedTool,
-			"%s 要求 copy 部署，本版本只会建链接；该工具按「不支持接入」处理，除非把 link.preferred 改成 junction", id)
+			"%s 要求 copy 部署，本版本只会建链接；该工具按「不支持接入」处理，除非把 link.preferred 改成 %s", id, wop.LinkKind())
 	}
 	return a, nil
 }
@@ -975,7 +975,7 @@ func (e *Engine) BindPlan(skill, tool string) (*model.Plan, []model.Warning, err
 	}
 
 	op := model.WriteOp{
-		Op: "link.create", Path: linkPath, Target: target, Kind: "junction",
+		Op: "link.create", Path: linkPath, Target: target, Kind: wop.LinkKind(),
 		Precheck: model.Precheck{NotExists: true},
 		Note:     fmt.Sprintf(`mklink /J "%s" "%s"`, linkPath, target),
 	}
@@ -991,7 +991,7 @@ func (e *Engine) BindPlan(skill, tool string) (*model.Plan, []model.Warning, err
 		// target it actually had), then the correct one is created.
 		old, _ := wop.ReadTarget(linkPath)
 		ops = append(ops, model.WriteOp{
-			Op: "link.remove", Path: linkPath, Target: old, Kind: "junction",
+			Op: "link.remove", Path: linkPath, Target: old, Kind: wop.LinkKind(),
 			Precheck: model.Precheck{IsJunction: true, Target: old},
 			Note:     fmt.Sprintf(`rmdir "%s"`, linkPath),
 		})
@@ -1132,7 +1132,7 @@ func (e *Engine) BindApply(planID string) (*BindApplyOut, []model.Warning, error
 	entry := model.Entry{
 		ID:    plan.Payload["skill"] + "@" + plan.Payload["tool"],
 		Skill: plan.Payload["skill"], Tool: plan.Payload["tool"],
-		Path: path, Kind: "junction", Target: target,
+		Path: path, Kind: wop.LinkKind(), Target: target,
 		ContentHash: ch, Ignore: ignore, CreatedAt: util.Now(), Checkpoint: cpID,
 	}
 	entryBytes, _ := json.Marshal(entry)
@@ -1215,7 +1215,7 @@ func (e *Engine) UnbindPlan(skill, tool string) (*model.Plan, error) {
 		}
 		retargeted = !util.SamePath(actual, found.Target)
 		op = model.WriteOp{
-			Op: "link.remove", Path: found.Path, Target: actual, Kind: "junction",
+			Op: "link.remove", Path: found.Path, Target: actual, Kind: wop.LinkKind(),
 			Precheck: model.Precheck{IsJunction: true, Target: actual},
 			Note:     fmt.Sprintf(`rmdir "%s"`, found.Path),
 		}

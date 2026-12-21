@@ -5,81 +5,16 @@ package wop
 import (
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
-	"syscall"
 
 	"skillm/internal/codes"
 	"skillm/internal/model"
 	"skillm/internal/util"
 )
 
-const reparsePoint = 0x400
-
-// IsJunction reports whether path is a Windows directory junction. A plain
-// reparse-point bit is not enough: symlinks are reparse points too, and a
-// symlink to a directory must not be mistaken for a junction (its target can
-// be a file, and policy forbids symlink-based projections). os.Lstat marks
-// symlinks with ModeSymlink but leaves junctions as ordinary directories.
-func IsJunction(path string) bool {
-	fi, err := os.Lstat(path)
-	if err != nil {
-		return false
-	}
-	if fi.Mode()&os.ModeSymlink != 0 {
-		return false
-	}
-	attrs, ok := fi.Sys().(*syscall.Win32FileAttributeData)
-	if !ok {
-		return false
-	}
-	return attrs.FileAttributes&reparsePoint != 0
-}
-
-// ReadTarget returns the resolved target of a junction (or symlink).
-func ReadTarget(path string) (string, error) {
-	t, err := os.Readlink(path)
-	if err != nil {
-		return "", err
-	}
-	return util.Abs(t)
-}
-
-// CreateJunction creates a directory junction atomically via a temporary name
-// followed by rename. mklink itself is a cmd builtin, so cmd.exe is required.
-func CreateJunction(linkPath, target string) error {
-	if err := os.MkdirAll(filepath.Dir(linkPath), 0o755); err != nil {
-		return err
-	}
-	tmp := filepath.Join(filepath.Dir(linkPath), "."+filepath.Base(linkPath)+".skillm-tmp")
-	_ = removeAny(tmp)
-	cmd := exec.Command("cmd", "/c", "mklink", "/J", tmp, filepath.FromSlash(target))
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		return codes.Errorf(codes.LinkFailed, "mklink /J %s -> %s: %v: %s", linkPath, target, err, strings.TrimSpace(string(out)))
-	}
-	if !IsJunction(tmp) {
-		_ = removeAny(tmp)
-		return codes.Errorf(codes.LinkFailed, "temporary link %s is not a junction", tmp)
-	}
-	if err = os.Rename(tmp, linkPath); err != nil {
-		_ = removeAny(tmp)
-		return codes.Errorf(codes.LinkFailed, "rename temp link to %s: %w", linkPath, err)
-	}
-	return nil
-}
-
-// RemoveLink deletes a junction/reparse point itself, never its target.
-func RemoveLink(path string) error {
-	if !IsJunction(path) {
-		return codes.Errorf(codes.PrecheckFailed, "%s is not a junction", path)
-	}
-	return os.Remove(path)
-}
-
 func removeAny(path string) error {
-	if IsJunction(path) {
+	if IsLink(path) {
 		return os.Remove(path)
 	}
 	return os.RemoveAll(path)
@@ -98,13 +33,15 @@ func Precheck(op model.WriteOp) error {
 		}
 	}
 	if op.Precheck.IsJunction {
-		if !IsJunction(op.Path) {
-			return codes.Errorf(codes.PrecheckFailed, "expected a junction at %s", op.Path)
+		// Field name kept as is: it is the JSON key old plans were written
+		// with (precheck.isJunction). The meaning is "a projection of ours".
+		if !IsLink(op.Path) {
+			return codes.Errorf(codes.PrecheckFailed, "expected a link at %s", op.Path)
 		}
 		if op.Precheck.Target != "" {
 			t, err := ReadTarget(op.Path)
 			if err != nil || !util.SamePath(t, op.Precheck.Target) {
-				return codes.Errorf(codes.PrecheckFailed, "junction %s points elsewhere (got %q, want %q)", op.Path, t, op.Precheck.Target)
+				return codes.Errorf(codes.PrecheckFailed, "link %s points elsewhere (got %q, want %q)", op.Path, t, op.Precheck.Target)
 			}
 		}
 	}

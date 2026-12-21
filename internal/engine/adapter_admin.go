@@ -20,7 +20,7 @@ import (
 func adapterInfo(a *adapter.Adapter) AdapterInfo {
 	it := AdapterInfo{
 		ID: a.ID, Name: a.Name, Source: a.Source, Path: a.Path,
-		Editable: a.Source == "custom", Dirs: a.Detect.Dirs,
+		Editable: a.Source == "custom", Dirs: a.Dirs(),
 		Marker: a.Detect.Marker, Manifest: a.Skill.Manifest,
 		Method: a.Link.Preferred, Version: a.Version,
 	}
@@ -67,7 +67,7 @@ func (e *Engine) AdapterList() (*AdapterListOut, error) {
 		it := HiddenAdapterRow{ID: id, Bindings: bindings[id]}
 		if a, berr := adapter.Builtin(id); berr == nil {
 			it.Name = a.Name
-			it.Dirs = a.Detect.Dirs
+			it.Dirs = a.Dirs()
 		}
 		hidden = append(hidden, it)
 	}
@@ -168,7 +168,7 @@ func (e *Engine) AdapterRemove(id string, force bool) (*AdapterRemoveOut, error)
 				continue
 			}
 			ops = append(ops, model.WriteOp{
-				Op: "link.remove", Path: en.Path, Target: en.Target, Kind: "junction",
+				Op: "link.remove", Path: en.Path, Target: en.Target, Kind: wop.LinkKind(),
 				Precheck: model.Precheck{IsJunction: true, Target: en.Target},
 				Note:     "移除工具时断开投影 " + en.ID,
 			})

@@ -1,3 +1,5 @@
+//go:build windows
+
 // winicon 读取**运行中窗口**的图标并导出 PNG——即任务栏/标题栏实际显示的那张。
 //
 // 为什么需要它：exe 里的 RT_GROUP_ICON 和窗口图标是两回事（Wails 把窗口类图标

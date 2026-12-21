@@ -3,7 +3,6 @@ package wop
 import (
 	"os"
 	"path/filepath"
-	"runtime"
 	"testing"
 
 	"skillm/internal/model"
@@ -54,10 +53,11 @@ func TestExecuteTrackedReportsBothPhases(t *testing.T) {
 	}
 }
 
-func TestJunctionCreateAndRollback(t *testing.T) {
-	if runtime.GOOS != "windows" {
-		t.Skip("junctions are Windows-only")
-	}
+// The op layer must create whichever link this platform has and, on rollback,
+// remove the link itself without walking into the target. That pair of
+// guarantees is the same on both platforms now that link.create is a seam; the
+// junction-era skip only hid the unix half.
+func TestLinkCreateAndRollback(t *testing.T) {
 	root := t.TempDir()
 	target := filepath.Join(root, "target")
 	if err := os.MkdirAll(filepath.Join(target, "sub"), 0o755); err != nil {
@@ -72,15 +72,15 @@ func TestJunctionCreateAndRollback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !IsJunction(link) {
-		t.Fatal("created link is not a junction")
+	if !IsLink(link) {
+		t.Fatalf("created link is not a %s", LinkKind())
 	}
 	got, err := ReadTarget(link)
 	if err != nil || !samePath(got, target) {
 		t.Fatalf("wrong target: %q (%v)", got, err)
 	}
 	if _, err := os.Stat(filepath.Join(link, "SKILL.md")); err != nil {
-		t.Fatalf("cannot read through junction: %v", err)
+		t.Fatalf("cannot read through link: %v", err)
 	}
 	Rollback(done, func(string) {})
 	if _, err := os.Lstat(link); !os.IsNotExist(err) {

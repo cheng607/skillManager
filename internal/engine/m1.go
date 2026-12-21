@@ -281,7 +281,7 @@ func (e *Engine) SkillEnable(id string, enabled bool) (*SkillEnableOut, error) {
 				actual = en.Target
 			}
 			ops = append(ops, model.WriteOp{
-				Op: "link.remove", Path: en.Path, Target: actual, Kind: "junction",
+				Op: "link.remove", Path: en.Path, Target: actual, Kind: wop.LinkKind(),
 				Precheck: model.Precheck{IsJunction: true, Target: actual},
 				Note:     "停用断开投影 " + en.ID,
 			})
@@ -386,14 +386,14 @@ func (e *Engine) skillRestoreProjections(id string) (*SkillEnableOut, error) {
 				}
 			} else {
 				ops = append(ops, model.WriteOp{
-					Op: "link.create", Path: linkPath, Target: dir, Kind: "junction",
+					Op: "link.create", Path: linkPath, Target: dir, Kind: wop.LinkKind(),
 					Precheck: model.Precheck{NotExists: true},
 					Note:     "重建投影 " + id + " → " + tool,
 				})
 			}
 			entry := model.Entry{
 				ID: id + "@" + tool, Skill: id, Tool: tool,
-				Path: linkPath, Kind: "junction", Target: dir,
+				Path: linkPath, Kind: wop.LinkKind(), Target: dir,
 				ContentHash: ch, Ignore: a.Skill.Ignore,
 				CreatedAt: util.Now(), Checkpoint: cpID,
 			}

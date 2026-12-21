@@ -7,9 +7,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
-	"unsafe"
 
 	"skillm/internal/adapter"
 	"skillm/internal/codes"
@@ -18,32 +16,6 @@ import (
 	"skillm/internal/util"
 	"skillm/internal/wop"
 )
-
-// diskFreeBytes returns free bytes on the volume that would contain path.
-// path need not exist; its volume root is enough.
-func diskFreeBytes(path string) (uint64, error) {
-	root := filepath.VolumeName(filepath.Clean(path))
-	if root == "" {
-		return 0, fmt.Errorf("cannot determine volume of %s", path)
-	}
-	if !strings.HasSuffix(root, string(os.PathSeparator)) {
-		root += string(os.PathSeparator)
-	}
-	p, err := syscall.UTF16PtrFromString(root)
-	if err != nil {
-		return 0, err
-	}
-	proc := syscall.NewLazyDLL("kernel32.dll").NewProc("GetDiskFreeSpaceExW")
-	var free, total, totalFree uint64
-	r, _, e := proc.Call(uintptr(unsafe.Pointer(p)),
-		uintptr(unsafe.Pointer(&free)),
-		uintptr(unsafe.Pointer(&total)),
-		uintptr(unsafe.Pointer(&totalFree)))
-	if r == 0 {
-		return 0, e
-	}
-	return free, nil
-}
 
 func dirBytes(root string) int64 {
 	var total int64
@@ -168,14 +140,14 @@ func (e *Engine) RepoMovePlan(toRaw string) (*model.Plan, []model.Warning, error
 		if pathExists(en.Path) {
 			ops = append(ops,
 				model.WriteOp{
-					Op: "link.remove", Path: en.Path, Target: en.Target, Kind: "junction",
+					Op: "link.remove", Path: en.Path, Target: en.Target, Kind: wop.LinkKind(),
 					Precheck: model.Precheck{IsJunction: true, Target: en.Target},
 					Note:     "断开旧投影 " + en.Path,
 				})
 		}
 		ops = append(ops,
 			model.WriteOp{
-				Op: "link.create", Path: en.Path, Target: filepath.Join(to, en.Skill), Kind: "junction",
+				Op: "link.create", Path: en.Path, Target: filepath.Join(to, en.Skill), Kind: wop.LinkKind(),
 				Precheck: model.Precheck{NotExists: true},
 				Note:     fmt.Sprintf(`mklink /J "%s" "%s"`, en.Path, filepath.Join(to, en.Skill)),
 			},

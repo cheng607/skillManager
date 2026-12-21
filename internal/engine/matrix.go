@@ -11,6 +11,7 @@ import (
 	"sort"
 
 	"skillm/internal/model"
+	"skillm/internal/wop"
 )
 
 // Cell states. They are the effective statuses plus the two answers that only
@@ -194,5 +195,5 @@ func matrixModes(t EffectiveTool) []string {
 	if len(t.Modes) > 0 {
 		return t.Modes
 	}
-	return []string{"junction"}
+	return []string{wop.LinkKind()}
 }

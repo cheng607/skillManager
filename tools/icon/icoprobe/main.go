@@ -1,3 +1,5 @@
+//go:build windows
+
 // icoprobe 用 Windows 自己的 API 验证 exe 里的图标能否被加载、实际渲染成什么样。
 //
 // 为什么需要它：ico 的帧格式错了（例如把小尺寸也写成内嵌 PNG），结构检查是过得去的，

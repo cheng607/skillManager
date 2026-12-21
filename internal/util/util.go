@@ -73,16 +73,8 @@ func atomicWrite(path string, b []byte) error {
 	return syncDir(dir)
 }
 
-// LocalDir is %LOCALAPPDATA%/skillm, the machine-level state root.
-func LocalDir() (string, error) {
-	if v := os.Getenv("LOCALAPPDATA"); v != "" {
-		return filepath.Join(v, "skillm"), nil
-	}
-	if v := os.Getenv("USERPROFILE"); v != "" {
-		return filepath.Join(v, "AppData", "Local", "skillm"), nil
-	}
-	return "", fmt.Errorf("cannot locate LOCALAPPDATA")
-}
+// LocalDir lives in localdir_windows.go / localdir_unix.go: the machine-level
+// state root is the one path whose definition is genuinely per-platform.
 
 // Abs returns a cleaned absolute path using forward slashes.
 func Abs(p string) (string, error) {

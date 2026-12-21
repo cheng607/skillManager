@@ -47,6 +47,10 @@ func GitRun(d time.Duration, dir string, args ...string) (string, int, error) {
 		cmd.Dir = dir
 	}
 	cmd.Env = gitEnv()
+	// Give the child its own process group (unix) before it starts, so the
+	// cancel below can take down helpers too. On Windows this is a no-op —
+	// taskkill /T already walks by parent pid.
+	setGitProcessGroup(cmd)
 	// Kill the whole tree, not just git: a helper that keeps the pipe open would
 	// otherwise hold Wait hostage until WaitDelay expires.
 	cmd.Cancel = func() error { return killTree(cmd.Process) }

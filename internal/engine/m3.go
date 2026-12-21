@@ -81,7 +81,7 @@ func (e *Engine) inverseOps(cp *model.Checkpoint) ([]model.WriteOp, error) {
 		switch op.Op {
 		case "link.create":
 			inverse = append(inverse, model.WriteOp{
-				Op: "link.remove", Path: op.Path, Kind: "junction",
+				Op: "link.remove", Path: op.Path, Kind: wop.LinkKind(),
 				Precheck: model.Precheck{IsJunction: true, Target: op.Target},
 			})
 		case "link.remove":
@@ -96,7 +96,7 @@ func (e *Engine) inverseOps(cp *model.Checkpoint) ([]model.WriteOp, error) {
 				return nil, errf(codes.PlanStale, "checkpoint %s has no target for link.remove; cannot restore", cp.ID)
 			}
 			inverse = append(inverse, model.WriteOp{
-				Op: "link.create", Path: op.Path, Target: target, Kind: "junction",
+				Op: "link.create", Path: op.Path, Target: target, Kind: wop.LinkKind(),
 				Precheck: model.Precheck{NotExists: true},
 			})
 		case "rename", "dir.move":

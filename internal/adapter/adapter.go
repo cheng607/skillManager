@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"sort"
 	"strings"
 	"time"
@@ -17,6 +18,7 @@ import (
 	"skillm/internal/codes"
 	"skillm/internal/frontmatter"
 	"skillm/internal/util"
+	"skillm/internal/wop"
 )
 
 //go:embed data/*.json
@@ -32,11 +34,48 @@ var winEnv = regexp.MustCompile(`%([^%]+)%`)
 func expandPath(p string) string {
 	p = os.ExpandEnv(p)
 	return winEnv.ReplaceAllStringFunc(p, func(m string) string {
-		if v, ok := os.LookupEnv(m[1 : len(m)-1]); ok {
+		name := m[1 : len(m)-1]
+		if v, ok := os.LookupEnv(name); ok {
+			return v
+		}
+		if v, ok := aliasEnv(name); ok {
 			return v
 		}
 		return m
 	})
+}
+
+// aliasEnv translates the Windows variable names that built-in adapters are
+// written with into the macOS directory playing the same role.
+//
+// The point is not to guess a different layout — a tool that keeps skills in
+// %USERPROFILE%/.claude/skills keeps them in ~/.claude/skills on a Mac, so the
+// translation is only about the root. Names with no equivalent are left alone:
+// %CODEX_HOME% and %PI_CODING_AGENT_DIR% are defined by the tool itself, and
+// unresolvedEnv already reports that as "the variable is not set" instead of
+// inventing a path.
+func aliasEnv(name string) (string, bool) {
+	if runtime.GOOS == "windows" {
+		return "", false
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", false
+	}
+	switch name {
+	case "USERPROFILE":
+		return home, true
+	case "APPDATA", "LOCALAPPDATA":
+		return filepath.Join(home, "Library", "Application Support"), true
+	case "PROGRAMDATA", "ALLUSERSPROFILE":
+		return "/Library/Application Support", true
+	case "TEMP", "TMP":
+		if dir := os.Getenv("TMPDIR"); dir != "" {
+			return dir, true
+		}
+		return "/tmp", true
+	}
+	return "", false
 }
 
 // unresolvedEnv returns the name of the first %VAR% still standing after
@@ -82,11 +121,34 @@ type Adapter struct {
 // both exist so an adapter can describe the real layout of a tool instead of
 // being constrained to "one global skills dir".
 type Detect struct {
-	Dirs        []string `json:"dirs"`
+	Dirs []string `json:"dirs"`
+	// DirsDarwin replaces Dirs on macOS. It exists for adapters that ship one
+	// file to both platforms but whose macOS layout is not the home-relative
+	// twin of the Windows one — today that means a tool whose Windows dir is
+	// under %APPDATA% while its macOS dir is a dot-directory (~/.cursor), which
+	// no alias can derive. Built-ins that only use %USERPROFILE% need nothing
+	// here: the alias table already turns it into $HOME.
+	DirsDarwin  []string `json:"dirsDarwin,omitempty"`
 	ProjectDirs []string `json:"projectDirs,omitempty"`
 	SharedDirs  []string `json:"sharedDirs,omitempty"`
 	Resolve     string   `json:"resolve"`
 	Marker      string   `json:"marker"`
+}
+
+// Dirs returns the detection directories that apply to this platform, in
+// probing order. Every caller must use it instead of reading Detect.Dirs: on
+// macOS the two lists are not interchangeable.
+func (a *Adapter) Dirs() []string {
+	return dirsFor(runtime.GOOS, a.Detect.Dirs, a.Detect.DirsDarwin)
+}
+
+// dirsFor is the pure form, so the choice is testable on any host (the logic is
+// trivial and the value is in it being the only place the choice is made).
+func dirsFor(goos string, dirs, darwin []string) []string {
+	if goos == "darwin" && len(darwin) > 0 {
+		return darwin
+	}
+	return dirs
 }
 
 // Link declares how a skill enters the tool directory. Atomic is a tri-state
@@ -102,6 +164,33 @@ type Link struct {
 	ManifestMustBeReal bool     `json:"manifestMustBeReal,omitempty"`
 	Atomic             *bool    `json:"atomic,omitempty"`
 }
+
+// Deployment modes. junction and symlink are one intent — a native directory
+// link, zero copy — spelled with the name the running platform actually has;
+// copy is for a tool that cannot follow a link at all (Codex skips a symlinked
+// manifest). The schema accepts all three so an adapter can describe a tool
+// honestly; which one executes is a separate question (see CopyOnly).
+const (
+	ModeJunction = "junction"
+	ModeSymlink  = "symlink"
+	ModeCopy     = "copy"
+)
+
+// NativeLinkMode rewrites a declared link mode to this platform's spelling, so
+// Link.Preferred — and every ledger `kind` derived from it — says what will
+// actually be on disk rather than what the adapter's author typed. Everything
+// else (copy, or a future mode) passes through untouched.
+func NativeLinkMode(m string) string {
+	if m == ModeJunction || m == ModeSymlink {
+		return wop.LinkKind()
+	}
+	return m
+}
+
+// CopyOnly reports whether this adapter wants copies instead of links. This
+// version cannot execute that; callers say so with their own code rather than
+// reporting the adapter as invalid, because the declaration is accurate.
+func (a *Adapter) CopyOnly() bool { return a.Link.Preferred == ModeCopy }
 
 // Scan declares how a tool walks its skills directory. MaxDepth is how many
 // levels below the skills root the tool looks (1 = only direct children);
@@ -384,7 +473,7 @@ type Candidate struct {
 
 // Candidates reports why each detection path did or did not match.
 func (a *Adapter) Candidates() []Candidate {
-	return a.diagnose(a.Detect.Dirs)
+	return a.diagnose(a.Dirs())
 }
 
 // SharedCandidates diagnoses the directories this tool reads but does not own.
@@ -507,7 +596,15 @@ func normalize(a *Adapter) {
 		a.Skill.Manifest = a.Detect.Marker
 	}
 	if a.Link.Preferred == "" {
-		a.Link.Preferred = "junction"
+		a.Link.Preferred = wop.LinkKind()
+	}
+	// Normalize before validate judges it: a built-in adapter is written once,
+	// in Windows spelling, and must read as symlink on a Mac. Doing it here
+	// means every reader (engine, UI, ledger) sees the platform fact and no
+	// caller has to remember the mapping.
+	a.Link.Preferred = NativeLinkMode(a.Link.Preferred)
+	for i, fb := range a.Link.Fallback {
+		a.Link.Fallback[i] = NativeLinkMode(fb)
 	}
 	if a.Link.EntryKind == "" {
 		a.Link.EntryKind = "dir"
@@ -584,49 +681,73 @@ func unsafeDetectDir(raw string) bool {
 	return false
 }
 
-func validate(a *Adapter) error {
-	normalize(a)
-	if !idPattern.MatchString(a.ID) {
-		return codes.Errorf(codes.AdapterInvalid, "id %q must match %s", a.ID, idPattern.String())
-	}
-	clean := make([]string, 0, len(a.Detect.Dirs))
-	for _, d := range a.Detect.Dirs {
+// cleanDirs trims, checks and normalizes one detection-path list. field is the
+// schema key ("detect.dirs" / "detect.dirsDarwin") so the error names the line
+// the user actually wrote — with two lists, a generic message would be a guess.
+func cleanDirs(field string, dirs []string) ([]string, error) {
+	clean := make([]string, 0, len(dirs))
+	for _, d := range dirs {
 		d = strings.TrimSpace(d)
 		if d == "" {
 			continue
 		}
 		if strings.ContainsAny(d, "\r\n") {
-			return codes.Errorf(codes.AdapterInvalid, "detect.dirs entry contains a newline")
+			return nil, codes.Errorf(codes.AdapterInvalid, "%s entry contains a newline", field)
 		}
 		// With an unresolved variable there is no value to judge, so only the
 		// checks that do not need it still apply: no absolute tail, no "..".
 		if v := unresolvedEnv(expandPath(d)); v != "" {
 			dir := strings.ReplaceAll(d, "\\", "/")
 			if !validProjectDir(strings.ReplaceAll(dir, "%"+v+"%", "x")) {
-				return codes.Errorf(codes.AdapterInvalid, "detect.dirs must not climb out of its root: %s", d)
+				return nil, codes.Errorf(codes.AdapterInvalid, "%s must not climb out of its root: %s", field, d)
 			}
 			clean = append(clean, dir)
 			continue
 		}
 		if unsafeDetectDir(d) {
-			return codes.Errorf(codes.AdapterInvalid, "detect.dirs points at a disallowed location: %s", d)
+			return nil, codes.Errorf(codes.AdapterInvalid, "%s points at a disallowed location: %s", field, d)
 		}
 		clean = append(clean, strings.ReplaceAll(d, "\\", "/"))
+	}
+	return clean, nil
+}
+
+func validate(a *Adapter) error {
+	normalize(a)
+	if !idPattern.MatchString(a.ID) {
+		return codes.Errorf(codes.AdapterInvalid, "id %q must match %s", a.ID, idPattern.String())
+	}
+	clean, err := cleanDirs("detect.dirs", a.Detect.Dirs)
+	if err != nil {
+		return err
 	}
 	if len(clean) == 0 {
 		return codes.Errorf(codes.AdapterInvalid, "detect.dirs is required (one skills directory per line)")
 	}
 	a.Detect.Dirs = clean
+	// dirsDarwin is optional, but when present it must pass the same structural
+	// rules: a path that climbs out of its root is a bad path on either system,
+	// and validating it only on a Mac would let a broken file ship unnoticed.
+	if len(a.Detect.DirsDarwin) > 0 {
+		darwin, err := cleanDirs("detect.dirsDarwin", a.Detect.DirsDarwin)
+		if err != nil {
+			return err
+		}
+		if len(darwin) == 0 {
+			return codes.Errorf(codes.AdapterInvalid, "detect.dirsDarwin is present but empty; drop the key instead")
+		}
+		a.Detect.DirsDarwin = darwin
+	}
 	// A declared deployment mode is not the same as an implemented one: copy is
 	// accepted by the schema so real adapters can describe the tool accurately
 	// (Codex skips a symlinked manifest), and execution refuses it with its own
 	// message instead of pretending the adapter is invalid.
 	if !linkModeOK(a.Link.Preferred) {
-		return codes.Errorf(codes.AdapterInvalid, "%s link.preferred %q must be junction or copy", a.ID, a.Link.Preferred)
+		return codes.Errorf(codes.AdapterInvalid, "%s link.preferred %q must be junction, symlink or copy", a.ID, a.Link.Preferred)
 	}
 	for _, fb := range a.Link.Fallback {
 		if !linkModeOK(fb) {
-			return codes.Errorf(codes.AdapterInvalid, "%s link.fallback %q must be junction or copy", a.ID, fb)
+			return codes.Errorf(codes.AdapterInvalid, "%s link.fallback %q must be junction, symlink or copy", a.ID, fb)
 		}
 	}
 	if a.Link.Atomic != nil && !*a.Link.Atomic {
@@ -735,8 +856,12 @@ func validate(a *Adapter) error {
 }
 
 // linkModeOK reports whether a deployment mode is part of the declared schema.
+// Both link spellings are accepted on every platform: normalize has already
+// rewritten them to this platform's name, so a surviving junction-vs-symlink
+// mismatch means the author used the other platform's word, not a typo worth
+// rejecting.
 func linkModeOK(m string) bool {
-	return m == "junction" || m == "copy"
+	return m == ModeJunction || m == ModeSymlink || m == ModeCopy
 }
 
 // validProjectDir accepts only a relative path that cannot climb out of the
