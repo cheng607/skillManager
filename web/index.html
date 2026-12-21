@@ -31,6 +31,13 @@
       <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2 4.5A2 2 0 014 2.5h4l2 2h4a1 1 0 011 1v6a1 1 0 01-1 1H4a2 2 0 01-2-2z"/></svg>
       <span class="p" id="topRepo">…</span>
     </div>
+    <!-- 刷新：排查工具目录里还没入库的 skill。图标 + 文字，别只留图标——纯图标曾经被当成
+         分隔线旁的装饰，用户找不到入口 -->
+    <button class="refreshbtn" id="intakeBtn" data-act="intake" aria-label="刷新：排查工具目录里还没入库的 skill">
+      <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M13.4 8a5.4 5.4 0 1 1-1.6-3.8"/><path d="M13.6 2.2v2.9h-2.9"/></svg>
+      <span>刷新</span>
+      <b class="ibadge" id="intakeN" hidden>0</b>
+    </button>
     <div class="search">
       <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="7" cy="7" r="4.2"/><path d="M10.2 10.2L14 14"/></svg>
       <input id="q" placeholder="搜索 skill、标签或说明"><kbd>/</kbd>

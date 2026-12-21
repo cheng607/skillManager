@@ -22,6 +22,7 @@ const rootUsage = `skillm — 一份内容，多个工具共用
   skill       list|show|add|new|remove|apply|enable|disable|set-group|upstream
   group       list|create|rename|delete|reorder
   tool        list|detect|scan|discover|adapter
+  intake      scan|plan|apply                 刷新：把工具目录里没入库的 skill 收进仓库
   bind        plan|apply                      把 skill 接到工具的目录
   unbind      plan|apply
   batch       plan|apply                      批量接入/断开/移除

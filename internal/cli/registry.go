@@ -243,6 +243,34 @@ var registry = []command{
 		run:  toolDiscover,
 	},
 	{
+		path: []string{"intake", "scan"},
+		syn:  "skillm intake scan",
+		text: `只读：把所有已探测工具目录里不属于本仓库的 skill 合并成一行一个，标出判定
+（new 未入库 / diff 同名不同版 / same 内容相同 / managed 已纳管 / blocked 不可纳入）
+与来源工具。界面的「刷新」按钮跑的就是这条——下载来的 skill 落在工具目录里，
+仓库不知道它们，刷新负责把它们找出来，但不动任何文件。`,
+		run: intakeScan,
+	},
+	{
+		path: []string{"intake", "plan"},
+		syn:  "skillm intake plan --paths <目录,目录,...> [--replace] [--yes]",
+		text: `把选中的工具目录条目纳入仓库：每条各生成一个 skill.add 子计划（移进仓库、
+仓库同名先归档、在原工具目录就地建回投影），这里聚合成一个可预演的计划。
+每条各有自己的备份与检查点，可以单独回退。
+
+--replace：仓库已有同名时让工具目录这份接管（旧版整份移入备份区），
+这就是「用下载来的新版更新仓库」的唯一可回退实现。`,
+		run: intakePlan,
+	},
+	{
+		path:     []string{"intake", "apply"},
+		syn:      "skillm intake apply --plan <id>",
+		planHint: "intake plan --paths <目录> 先出计划",
+		text: `按顺序执行 intake 计划里的子计划。中途失败时，已完成的保留，同一个 plan id
+可以重跑剩下的条目；失败那条停在原地，不会把前面的成功一起回滚。`,
+		run: intakeApply,
+	},
+	{
 		path: []string{"tool", "adapter", "list"},
 		syn:  "skillm tool adapter list",
 		run:  adapterList,

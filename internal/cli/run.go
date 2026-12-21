@@ -330,7 +330,7 @@ var valueFlags = map[string]bool{
 	"--path": true, "--as": true, "--skill": true, "--tool": true, "--plan": true,
 	"--color": true, "--desc": true, "--to": true, "--ref": true, "--skills": true,
 	"--op": true, "--file": true, "--b64": true, "--group": true, "--state": true,
-	"--q": true,
+	"--q": true, "--paths": true,
 }
 
 func parseArgs(argv []string) ([]string, map[string]string, error) {

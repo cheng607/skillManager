@@ -198,6 +198,9 @@ func (e *Engine) applyPlan(kind, planID string, deleteOld bool) (any, []model.Wa
 	case "batch":
 		res, err := e.BatchApply(planID)
 		return res, nil, err
+	case "intake":
+		res, err := e.IntakeApply(planID)
+		return res, nil, err
 	case "repo.move":
 		return e.RepoMoveApply(planID, deleteOld)
 	case "recovery":

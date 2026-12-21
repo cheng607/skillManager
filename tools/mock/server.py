@@ -31,6 +31,7 @@ MAP = {
     ("matrix",): "matrix.json",
     ("repo", "info"): "repo.json",
     ("checkpoint", "list"): "cps.json",
+    ("intake", "scan"): "intake.json",
 }
 
 
@@ -56,6 +57,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 name = "scan.json"  # 扫描带 --tool 参数，按前缀映射
             if not name and argv[:2] == ["skill", "add"]:
                 name = "plan-adopt.json"  # 收编预演，路径在 argv 里，只能按前缀认
+            if not name and argv[:2] == ["intake", "plan"]:
+                name = "plan-adopt.json"  # 同上：纳入预演，路径在 --paths 里
             if not name:
                 payload = {"ok": False, "error": {"code": "E_MOCK", "msg": "no mock for " + " ".join(argv)}}
             else:

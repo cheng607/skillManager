@@ -229,6 +229,31 @@ func toolDiscover(e *engine.Engine, c call) (any, string, []model.Warning, error
 	return res, "", nil, err
 }
 
+// ---- 仓库刷新：工具目录 → 仓库 ----
+
+// intakeScan 只读：列出所有工具目录里不属于仓库的 skill，一行一个。
+func intakeScan(e *engine.Engine, c call) (any, string, []model.Warning, error) {
+	res, err := e.IntakeScan()
+	return res, "", nil, err
+}
+
+// intakePlan 把选中的路径聚合成一个可预演的计划：每条各生成一个 skill.add
+// 子计划（各自备份、各自检查点），这里只把它们的写操作并起来给人看。
+func intakePlan(e *engine.Engine, c call) (any, string, []model.Warning, error) {
+	p, err := e.IntakePlan(c.flag("--paths"), c.on("--replace"))
+	if err != nil {
+		return nil, "", nil, err
+	}
+	preview := previewOf(p)
+	preview.Conflicts, preview.PlanID = p.Payload["conflicts"], p.ID
+	return e.PlanOutcome("intake", p, preview, nil, e.DryRun, c.on("--yes"), false)
+}
+
+func intakeApply(e *engine.Engine, c call) (any, string, []model.Warning, error) {
+	res, err := e.IntakeApply(c.flag("--plan"))
+	return res, "", nil, err
+}
+
 func adapterList(e *engine.Engine, c call) (any, string, []model.Warning, error) {
 	res, err := e.AdapterList()
 	return res, "", nil, err

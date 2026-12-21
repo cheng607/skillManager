@@ -262,6 +262,96 @@ type ToolScanOut struct {
 	Items     []ScanItem `json:"items"`
 }
 
+// IntakeRow is one skill that exists in at least one tool directory, merged
+// across tools so the refresh list answers per skill rather than per directory.
+//
+// Verdict is the whole point of the row: it says what clicking 纳入 would mean.
+//
+//	new      — 仓库里没有它；纳入 ＝ 移进仓库并在原目录就地建回投影
+//	diff     — 仓库有同名但内容不同；纳入 ＝ 用工具目录这份更新仓库（旧版进备份区）
+//	same     — 仓库有同名且内容一致；纳入 ＝ 只把工具目录那份换成链接
+//	managed  — 已经是本仓库的投影，不用处理
+//	blocked  — 是链接但不指向本仓库（别人的目录，不能搬）
+type IntakeRow struct {
+	Name      string    `json:"name"`
+	Path      string    `json:"path"` // 真目录优先：链接那份纳管后指向同一处
+	Tools     []string  `json:"tools"`
+	ToolNames []string  `json:"toolNames,omitempty"`
+	Verdict   string    `json:"verdict"`
+	InRepo    bool      `json:"inRepo"`
+	Junction  bool      `json:"junction"`
+	Target    string    `json:"target,omitempty"`
+	RepoPath  string    `json:"repoPath,omitempty"`
+	Diff      *ScanDiff `json:"diff,omitempty"`
+}
+
+// IntakeSummary is the counting line above the list.
+type IntakeSummary struct {
+	Tools      int `json:"tools"`
+	Rows       int `json:"rows"`
+	New        int `json:"new"`
+	Diff       int `json:"diff"`
+	Same       int `json:"same"`
+	Managed    int `json:"managed"`
+	Blocked    int `json:"blocked"`
+	Actionable int `json:"actionable"` // new + diff：角标与「待纳入 N 项」用它
+}
+
+// IntakeOut is the answer to `intake scan`.
+type IntakeOut struct {
+	Repo    string        `json:"repo"`
+	Rows    []IntakeRow   `json:"rows"`
+	Summary IntakeSummary `json:"summary"`
+	// Unreadable names the tools whose directory could not be read, so an empty
+	// list is never mistaken for "everything is in the repo".
+	Unreadable []string `json:"unreadable,omitempty"`
+}
+
+// IntakeConflict is one path that could not be planned at all (missing
+// SKILL.md, already inside the repo, a link, a same-name skill without
+// --replace). The batch keeps going and reports it instead of failing whole.
+type IntakeConflict struct {
+	Path string `json:"path"`
+	Code string `json:"code"`
+	Msg  string `json:"msg"`
+}
+
+// IntakePlanPre view is what `intake plan` returns for review.
+type IntakePlanPreview struct {
+	Op        string           `json:"op"`
+	Paths     []string         `json:"paths"`
+	Items     int              `json:"items"`
+	Conflicts []IntakeConflict `json:"conflicts,omitempty"`
+	Summary   string           `json:"summary,omitempty"`
+	Ops       []model.WriteOp  `json:"ops,omitempty"`
+	PlanID    string           `json:"planId,omitempty"`
+	DryRun    bool             `json:"dryRun,omitempty"`
+}
+
+// IntakeItem is one row's apply result: its own sub-plan and its own checkpoint.
+type IntakeItem struct {
+	Path           string `json:"path"`
+	Skill          string `json:"skill,omitempty"`
+	Plan           string `json:"plan"`
+	OK             bool   `json:"ok"`
+	Error          string `json:"error,omitempty"`
+	AlreadyApplied bool   `json:"alreadyApplied,omitempty"`
+	Linked         bool   `json:"linked,omitempty"`
+	LinkNote       string `json:"linkNote,omitempty"`
+	Checkpoint     string `json:"checkpoint,omitempty"`
+}
+
+// IntakeApplyOut is the answer to `intake apply`.
+type IntakeApplyOut struct {
+	Requested int              `json:"requested"`
+	Executed  int              `json:"executed"`
+	Failed    int              `json:"failed"`
+	Conflicts []IntakeConflict `json:"conflicts,omitempty"`
+	Results   []IntakeItem     `json:"results"`
+	Retryable *bool            `json:"retryable,omitempty"`
+	Hint      string           `json:"hint,omitempty"`
+}
+
 // ---------------------------------------------------------------- adapter
 
 // AdapterInfo is one adapter as the UI sees it: what it is, where it looks and

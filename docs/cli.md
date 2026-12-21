@@ -54,6 +54,17 @@ skillm tool list|detect
 skillm tool scan --tool workbuddy
 #   收编前的清单：工具目录里每个 skill 一项；仓库已有同名时带逐文件差异
 #   （added/removed/changed + 样例），差异用适配器声明的 ignore 清单算，与内容指纹同源
+
+# 刷新仓库（下载/解压到工具目录的 skill 补票入库；界面的「刷新」按钮就是跑这三条）
+skillm intake scan
+#   只读：跨所有已探测工具目录合并，一行一个 skill，标出判定与来源工具
+#   new（仓库没有）/ diff（同名不同版）/ same（内容相同）/ managed（已是投影）/ blocked（链接指向别处）
+#   没装、没探测到的工具不算失败；真正读不到的目录列在 unreadable 里
+skillm intake plan --paths "D:/tools/x/skills/a,D:/tools/x/skills/b" [--replace] [--yes]
+#   每条各生成一个 skill.add 子计划（移进仓库、仓库同名先归档、就地建回投影、各自检查点），
+#   聚合成一个 kind=intake 的计划供预演；--replace 让工具目录那份接管仓库同名版（旧版进备份区）
+skillm intake apply --plan <id>
+#   按顺序执行子计划；中途失败时已完成的保留，同一 plan id 可重跑剩下的条目，不回滚前面
 skillm tool adapter list|show <id>|test <id>|save --file <json>|remove <id>|restore <id>
 skillm bind plan --skill S --tool T
 skillm bind apply --plan <id>

@@ -16,7 +16,8 @@ const UNGROUPED='未分组';
 const PALETTE=['#007AFF','#AF52DE','#30B0C7','#34C759','#FF9500','#FF2D55','#5856D6','#A2845E'];
 
 const state={page:'library',view:'grid',sort:'recent',sel:null,tab:'over',q:'',grp:null,flag:null,impMode:'copy',
-  modal:null,plan:null,scan:null,scanTool:'',skip:new Set(),busy:false,repo:null,drawer:false,cp:null,upstream:null,progress:null,selected:new Set(),selectMode:false,adapterDir:'',discover:null,catalog:[],hidden:[],deck:null,grpOpen:true,toolsOpen:true,viewsOpen:true,eff:null,effTool:'',effFilter:'all',mx:null};
+  modal:null,plan:null,intake:null,intakeOpen:false,intakeSel:new Set(),intakeBusy:false,intakeQuiet:false,intakeManaged:false,
+  busy:false,repo:null,drawer:false,cp:null,upstream:null,progress:null,selected:new Set(),selectMode:false,adapterDir:'',discover:null,catalog:[],hidden:[],deck:null,grpOpen:true,toolsOpen:true,viewsOpen:true,eff:null,effTool:'',effFilter:'all',mx:null};
 let DATA=[],GROUPS=[],TOOLS=[],CPS=[],REPORT={verify:{entries:[],ok:0,bad:0}};
 
 async function api(argv){
@@ -136,9 +137,17 @@ async function load(){
   }));
   state.hidden=to.data.hidden||[];
   render();
+  // 首屏静默排查一次，让顶栏刷新按钮带出「还有几个没入库」的数字。
+  // 只读、不弹层；收编之后由 plan() 主动重跑，这里不重复跑。
+  if(!state.intakeQuiet&&state.repo&&state.repo.path){
+    state.intakeQuiet=true;
+    setTimeout(()=>intakeScan(true),600);
+  }
 }
 
-// primaryTool is the first detected tool — used by batch / scan shortcuts.
+// primaryTool is the first detected tool — 只给批量操作当默认值用。它不代表
+// 「用户正在看的那个工具」，所以任何「扫描哪个目录」的决定都不能拿它当答案
+// （0.3 的收编入口就是这么扫错工具的：本机第一个 detected 是 Pi，不是 WorkBuddy）。
 const primaryTool=()=>(TOOLS.find(t=>t.status==='detected')||{}).id||'';
 function b64(str){
   const bytes=new TextEncoder().encode(str);let s='';
@@ -352,22 +361,27 @@ function viewLibrary(){
   ${offN?`<div class="notice"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="8" cy="8" r="6"/><path d="M8 4.8v3.6M8 11h.01"/></svg>
     <span><b>${offN} 个</b>已停用，所有工具都读不到</span><span class="r"><button class="btn sm" data-flag="off" data-page="library">查看停用项</button></span></div>`:''}
   <div class="tbar"><span class="cnt"><b>${list.length}</b> 个结果</span>
-    <span style="font-size:11.5px;color:var(--ink-3)">${state.q?`· 匹配 “${esc(state.q)}”`:''}</span>
+    ${state.q?`<span class="qmatch">· 匹配 “${esc(state.q)}”</span>`:''}
+    <select class="ctrl flagsel" id="flagSel" title="按状态筛选">
+      ${state.grp?`<option value="__grp" selected>${esc(state.grp)} (${list.length})</option>`:''}
+      <option value="" ${!state.grp&&!state.flag?'selected':''}>全部 (${DATA.length})</option>
+      <option value="on" ${!state.grp&&state.flag==='on'?'selected':''}>启用 (${onN})</option>
+      <option value="off" ${!state.grp&&state.flag==='off'?'selected':''}>停用 (${offN})</option></select>
     <div class="seg flagseg">${fseg('全部',DATA.length,'')}${fseg('启用',onN,'on')}${fseg('停用',offN,'off')}</div>
-    <div class="right"><select class="sel" id="sortSel">
+    <div class="right"><select class="ctrl sortsel" id="sortSel" title="排序">
       <option value="recent" ${state.sort==='recent'?'selected':''}>按最近加入</option>
       <option value="name" ${state.sort==='name'?'selected':''}>按名称</option></select>
-      <div class="seg">
-        <button class="${state.view==='grid'?'on':''}" data-view="grid">卡片</button>
-        <button class="${state.view==='list'?'on':''}" data-view="list">列表</button>
-        <button class="${state.view==='group'?'on':''}" data-view="group">按分组</button>
+      <div class="seg viewseg">
+        <button class="${state.view==='grid'?'on':''}" data-view="grid" title="卡片" aria-label="卡片"><svg class="vico" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2.2" y="2.2" width="4.6" height="4.6" rx="1"/><rect x="9.2" y="2.2" width="4.6" height="4.6" rx="1"/><rect x="2.2" y="9.2" width="4.6" height="4.6" rx="1"/><rect x="9.2" y="9.2" width="4.6" height="4.6" rx="1"/></svg><span class="vtx">卡片</span></button>
+        <button class="${state.view==='list'?'on':''}" data-view="list" title="列表" aria-label="列表"><svg class="vico" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M2.8 4h10.4M2.8 8h10.4M2.8 12h10.4"/></svg><span class="vtx">列表</span></button>
+        <button class="${state.view==='group'?'on':''}" data-view="group" title="按分组" aria-label="按分组"><svg class="vico" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M8 2.4l5.6 2.9L8 8.2 2.4 5.3z"/><path d="M2.4 8.1L8 11l5.6-2.9M2.4 10.7L8 13.6l5.6-2.9"/></svg><span class="vtx">按分组</span></button>
       </div></div></div>
   ${list.length===0?`<div class="empty">${state.flag==='off'?'都启用着，没有停用的 skill。'
       :state.flag==='on'?'还没有启用的 skill。'
       :`没有匹配的 skill。换个关键词，或 <button class="btn sm" data-act="newskill">新建一个</button>`}</div>`
     :state.view==='grid'?`<div class="grid">${list.map(cardHTML).join('')}</div>`
     :state.view==='group'?(state.grp?groupContent(list):groupDecks(list))
-    :`<div class="rows"><div class="rowhead"><span></span><span>名称</span><span>说明</span><span>分组 · 标签</span><span>状态</span><span>加入</span></div>${list.map(rowHTML).join('')}</div>`}
+    :`<div class="rows skrows"><div class="rowhead"><span></span><span>名称</span><span>说明</span><span>分组 · 标签</span><span>状态</span><span>加入</span></div>${list.map(rowHTML).join('')}</div>`}
   ${state.selectMode?`<div class="batchbar"><b>${state.selected.size} 个已选</b>
     <button class="btn sm" data-act="batchdo" data-op="bind">批量接入</button>
     <button class="btn sm" data-act="batchdo" data-op="unbind">批量断开</button>
@@ -423,7 +437,7 @@ function viewTools(){
         <span class="tag">${t.editable?'自定义':'内置'}</span>
         <span class="tag">${ok?(t.inUse?'有 skill':'空目录'):(t.status==='unsupported'?'配置无效':'未找到目录')}</span>
         ${t.linked?'<span class="tag">已接入</span>':''}
-        <span style="margin-left:auto;font-size:11px;color:var(--ink-3)">${t.method==='junction'?'链接 · 零副本':esc(t.method||'')}</span>
+        <span style="margin-left:auto;font-size:11px;color:var(--ink-3)">${(t.method==='junction'||t.method==='symlink')?'链接 · 零副本':esc(t.method||'')}</span>
       </div>
       <div class="kv2" style="margin-top:10px"><span>目录</span><span class="mono">${esc(t.skillsDir||'未找到')}</span></div>
       ${ok?'':`<div class="cands">${t.candidates.map(c=>`<div class="cand">
@@ -431,7 +445,7 @@ function viewTools(){
         <span class="mini">${c.marker?'有 skill':c.exists?'空目录':esc(c.error||'不可用')}</span></div>`).join('')
         ||`<div class="ti">${esc(t.error||'没有候选目录')}</div>`}</div>`}
       <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">
-        ${ok&&opts?`<select class="sel" id="bindSkill_${t.id}" style="flex:1;min-width:140px">${opts}</select>
+        ${ok&&opts?`<select class="ctrl" id="bindSkill_${t.id}" style="flex:1;min-width:140px">${opts}</select>
           <button class="btn pri sm" data-act="bind" data-tool="${t.id}">接入选中的 skill</button>`:''}
         <button class="btn sm" data-act="edittool" data-tid="${t.id}">${ok?'修正配置':'配置路径'}</button>
         <button class="btn sm danger" data-act="deltool" data-tid="${t.id}" title="${t.editable?'删除自定义适配器':'移除内置工具（可恢复）'}">${t.editable?'删除':'移除'}</button>
@@ -459,45 +473,176 @@ function viewTools(){
     </div>`;
 }
 
-/* 收编列表的一行：仓库已有同名时给逐文件差异，而不是一个「已在仓库」标签。
-   跳过是显式动作（保持原样：仓库不动、工具不动），且只在本次扫描里生效——
-   重新扫描会重新问一遍，不偷偷记住「以后都跳过」。 */
-function scanRow(i){
-  const skipped=state.skip.has(i.path),d=i.diff;
-  const tags=[];
-  if(i.junction)tags.push('<span class="tag">链接</span>');
-  if(i.inRepo)tags.push(`<span class="tag${d&&!d.same?' warn':''}">已在仓库${d&&d.same?' · 相同':''}</span>`);
-  let act;
-  if(i.junction)act='<span class="mini">链接条目只列不改，接入按原链接</span>';
-  else if(skipped)act=`<span class="mini">已跳过 · 保持原样</span><button class="btn sm ghost" data-act="unskipscan" data-path="${esc(i.path)}">撤销</button>`;
-  else if(i.inRepo&&d&&d.same)act=`<span class="mini">内容相同，收编不会改变任何东西</span><button class="btn sm ghost" data-act="skipscan" data-path="${esc(i.path)}" title="跳过：仓库与工具都不动">跳过</button>`;
-  else if(i.inRepo)act=`<button class="btn sm" data-act="adopt" data-replace="1" data-path="${esc(i.path)}" data-name="${esc(i.name)}" title="用工具目录里的这份替换仓库里的同名版本；旧版移入备份区，不删">用工具版替换</button>
-    <button class="btn sm ghost" data-act="skipscan" data-path="${esc(i.path)}" title="跳过：仓库与工具都不动">跳过</button>`;
-  else act=`<button class="btn sm" data-act="adopt" data-path="${esc(i.path)}" data-name="${esc(i.name)}" title="收编：移进仓库并就地接回这个工具">并入</button>
-    <button class="btn sm ghost" data-act="skipscan" data-path="${esc(i.path)}" title="跳过：仓库与工具都不动">跳过</button>`;
-  let diff='';
-  if(i.inRepo){
-    if(d&&d.same)diff=`<div class="sdiff">仓库已有一份完全相同的内容，并入只换位置</div>`;
-    else if(d)diff=`<div class="sdiff">仓库同名版与之相比：<b class="add">+${d.added}</b><b class="del">−${d.removed}</b><b class="mod">~${d.changed}</b>
-      ${d.files.length?`<span class="sf">${d.files.slice(0,4).map(f=>esc(f)).join(' · ')}</span>`:''}
-      <span class="sf">并入会用工具版替换，仓库版移入备份</span></div>`;
-    else diff=`<div class="sdiff">读不到两边内容，无法比较</div>`;
-  }else{
-    diff=`<div class="sdiff">仓库没有同名，并入后工具照常可用</div>`;
+/* ---------------- 刷新仓库：排查工具目录里还没入库的 skill ----------------
+   下载来的 skill 落在工具目录里（下载器不认识「仓库投影」这回事），所以仓库
+   可能根本没有它，也可能各有一份。刷新只读：把每个已探测工具目录里不属于仓库
+   的 skill 收成一张表——谁、来自哪个工具、两边差在哪个文件。纳入是显式动作，
+   走 skill.add 同一套协议：预演 → 备份/检查点 → 移动 → 就地建回投影。
+
+   core 有 `intake scan` 时一次拿聚合结果；0.3 的 core 只有 `tool scan --tool`，
+   就退回逐工具扫描、在这里合并——两条路的结果形状一致，界面不用分叉。 */
+const INTAKE_LABEL={new:'未入库',diff:'同名不同版',same:'内容相同',managed:'已纳管',blocked:'不可纳入'};
+const INTAKE_RANK={new:0,diff:1,same:2,blocked:3,managed:4};
+const samePath=(a,b)=>{
+  const f=s=>String(s||'').replace(/[\\/]+/g,'/').replace(/\/$/,'').toLowerCase();
+  return !!f(a)&&f(a)===f(b);
+};
+
+// 一条工具目录条目 → 判定。顺序要紧：链接先判（链接不能搬），再看仓库有没有同名。
+// 链接指向的是「仓库里的同名目录」，不是仓库根：拿根去比会把每条正常投影都判成
+// 「不可纳入」（旧 core 回退路径踩过这个）。
+function intakeVerdict(it,repo){
+  if(it.junction)return (it.target&&samePath(it.target,repo+'/'+it.name))?'managed':'blocked';
+  if(it.inRepo)return (it.diff&&it.diff.same)?'same':'diff';
+  return 'new';
+}
+
+// 同一个 skill 出现在多个工具目录时合并成一行：真目录才是要搬进仓库的那份，
+// 链接那份纳管后会指向同一处，所以只记「这个工具也有它」。
+function mergeIntake(acc,items,toolID,toolName){
+  for(const it of items||[]){
+    const key=String(it.name||'').toLowerCase();if(!key)continue;
+    let row=acc.get(key);
+    if(!row){
+      row={name:it.name,path:it.path,repoPath:it.repoPath||'',inRepo:!!it.inRepo,
+        junction:!!it.junction,target:it.target||'',diff:it.diff||null,
+        tools:[],toolNames:[],hasLink:false};
+      acc.set(key,row);
+    }
+    if(!row.tools.includes(toolID))row.tools.push(toolID);
+    if(toolName&&!row.toolNames.includes(toolName))row.toolNames.push(toolName);
+    if(it.junction){row.hasLink=true;continue;}
+    row.path=it.path;row.inRepo=!!it.inRepo;row.repoPath=it.repoPath||row.repoPath;
+    row.diff=it.diff||row.diff;row.junction=false;row.target='';
   }
-  return `<div class="sitem${skipped?' skipped':''}"><div class="simp">
-      <span class="snm">${esc(i.name)}</span>${tags.join('')}<span class="spacer"></span>${act}</div>
-    <div class="smeta">${esc(i.path)}</div>${diff}</div>`;
+  return acc;
+}
+
+async function intakeScan(quiet){
+  if(state.intakeBusy)return;
+  state.intakeBusy=true;
+  const btn=$('#intakeBtn');if(btn)btn.classList.add('busy');
+  if(!quiet)render();
+  const repo=(state.repo&&state.repo.path)||'';
+  const ids=TOOLS.filter(t=>t.status==='detected').map(t=>t.id);
+  const acc=new Map();const failed=[];
+  let tools=0,fromCore=false;
+  const agg=await safeApi(['intake','scan']);
+  if(agg.ok&&agg.data&&Array.isArray(agg.data.rows)){
+    fromCore=true;tools=(agg.data.summary&&agg.data.summary.tools)||ids.length;
+    for(const r of agg.data.rows){
+      acc.set(String(r.name||'').toLowerCase(),{
+        name:r.name,path:r.path,repoPath:r.repoPath||'',inRepo:!!r.inRepo,
+        verdict:r.verdict||'new',
+        junction:!!r.junction,target:r.target||'',diff:r.diff||null,
+        tools:r.tools||[],toolNames:r.toolNames||[],hasLink:!!r.junction});
+    }
+  }else{
+    for(const id of ids){
+      const r=await safeApi(['tool','scan','--tool',id]);
+      const name=((TOOLS.find(t=>t.id===id)||{}).name)||id;
+      if(!r.ok){failed.push(name);continue;}
+      tools++;mergeIntake(acc,(r.data||{}).items||[],id,name);
+    }
+  }
+  // 判定只有一份权威：core 给了就用 core 的（同一套规则也喂给 CLI），
+  // 只有回退到逐工具扫描时这里才算一遍。
+  let rows=[...acc.values()];
+  if(!fromCore)rows=rows.map(r=>{r.verdict=intakeVerdict(r,repo);return r;});
+  rows=rows.sort((a,b)=>(INTAKE_RANK[a.verdict]-INTAKE_RANK[b.verdict])||a.name.localeCompare(b.name));
+  const count=v=>rows.filter(r=>r.verdict===v).length;
+  state.intake={rows,tools,failed,fromCore,at:Date.now(),
+    summary:{rows:rows.length,new:count('new'),diff:count('diff'),same:count('same'),
+      managed:count('managed'),blocked:count('blocked'),
+      actionable:count('new')+count('diff')}};
+  // 选中项只保留还存在的行；第一次扫描默认勾上「未入库」——那些是仓库里真没有的。
+  const alive=new Set(rows.map(r=>r.path));
+  state.intakeSel=new Set([...state.intakeSel].filter(p=>alive.has(p)));
+  if(!state.intakeSel.size)rows.filter(r=>r.verdict==='new').forEach(r=>state.intakeSel.add(r.path));
+  state.intakeBusy=false;
+  if(btn)btn.classList.remove('busy');
+  paintIntakeBadge();
+  // 清单开着的时候扫完必须重画：首屏那次静默扫描和「点刷新」会撞在一起，
+  // 点击被 busy 挡住直接返回，结果只在后台写完 state 而界面停在「正在排查…」。
+  if(state.intakeOpen)render();
+}
+
+function paintIntakeBadge(){
+  const el=$('#intakeN');if(!el)return;
+  const n=(state.intake&&state.intake.summary&&state.intake.summary.actionable)||0;
+  el.hidden=n<=0;el.textContent=n>99?'99+':String(n);
+  const btn=$('#intakeBtn');
+  if(btn)btn.title=n?`刷新：工具目录里还有 ${n} 个 skill 没入库`:'刷新：排查工具目录里还没入库的 skill';
+}
+
+function intakeRow(r){
+  const pick=state.intakeSel.has(r.path);
+  const canPick=r.verdict==='new'||r.verdict==='diff'||r.verdict==='same';
+  const d=r.diff;
+  // 计数和说明分两行：都塞进 .sdiff 的 flex 里，说明会被挤成一个孤零零的
+  // 片段，中文长句换行后行距像两段（截图里就是这个样子）。
+  let stat='',desc='';
+  if(r.verdict==='diff'&&d){
+    stat=`<div class="sdiff">仓库同名版对比：<b class="add">+${d.added}</b><b class="del">−${d.removed}</b><b class="mod">~${d.changed}</b>
+      ${d.files&&d.files.length?`<span class="sf">${d.files.slice(0,4).map(f=>esc(f)).join(' · ')}</span>`:''}</div>`;
+    desc='纳入＝用工具目录这份更新仓库，旧版移入备份区';
+  }else if(r.verdict==='diff'){
+    desc='读不到两边内容，无法比较；纳入会以工具目录这份为准';
+  }else if(r.verdict==='same'){
+    desc='两边内容一致：纳入只把工具目录那份换成链接，内容不动';
+  }else if(r.verdict==='new'){
+    desc=`仓库里没有它：纳入后移进仓库，${(r.toolNames||[]).join(' / ')||'该工具'} 目录就地变链接`;
+  }else if(r.verdict==='blocked'){
+    desc=`这份是链接（指向 ${r.target||'别处'}），不搬；要纳管先处理那条链接`;
+  }else{
+    desc='已经是仓库的投影，不用处理';
+  }
+  return `<div class="sitem${r.verdict==='managed'?' skipped':''}">
+    <div class="simp">
+      ${canPick?`<input type="checkbox" class="pick" data-act="intakepick" data-path="${esc(r.path)}" ${pick?'checked':''} aria-label="选择 ${esc(r.name)}">`:'<span class="pick" style="width:13px"></span>'}
+      <span class="snm">${esc(r.name)}</span>
+      <span class="tag${r.verdict==='new'||r.verdict==='diff'?' warn':''}">${INTAKE_LABEL[r.verdict]}</span>
+      ${(r.toolNames||[]).map(n=>`<span class="tag">${esc(n)}</span>`).join('')}</div>
+    <div class="smeta">${esc(r.path)}</div>${stat}
+    <div class="ti" style="margin-top:1px">${esc(desc)}</div></div>`;
+}
+
+function viewIntake(){
+  const d=state.intake;
+  if(!d)return `<div class="sheet"><div class="sh"><b>刷新仓库</b><button data-act="intakeclose">×</button></div>
+    <div class="sb"><div class="ti">正在排查所有工具目录…</div></div></div>`;
+  const s=d.summary||{},picked=state.intakeSel.size;
+  // 标题写的是「N 项未入库」，列表就不能把已纳管的正常行也铺出来——两边数字
+  // 对不上时用户只会怀疑功能坏了（0 项未入库下面还挂 5 条，就是这种情况）。
+  // 未入库/不可纳入直接列；已纳管默认折起来，只留一行计数可以展开核对。
+  const rows=d.rows||[];
+  const todo=rows.filter(r=>r.verdict!=='managed'),mgd=rows.filter(r=>r.verdict==='managed');
+  const head=`<div class="sh"><b>刷新仓库 · ${state.intakeBusy?'排查中…':`${s.actionable||0} 项未入库`}</b><button data-act="intakeclose">×</button></div>`;
+  const foot=`<div class="sf"><button class="btn" data-act="intakeclose">关闭</button>
+      <button class="btn ghost" data-act="intakerescan" ${state.intakeBusy?'disabled':''}>重新排查</button>
+      <button class="btn ghost" data-act="intakepickall" ${todo.some(r=>r.verdict==='new')?'':'disabled'}>${picked?'全不选':'全选待纳入'}</button>
+      <button class="btn pri" data-act="intakeadopt" ${picked&&!state.intakeBusy?'':'disabled'}>纳入选中${picked?` · ${picked}`:''}</button></div>`;
+  return `<div class="sheet wide">${head}
+    <div class="sb">
+      <div class="ti">排查了 ${d.tools||0} 个工具目录${d.fromCore?'':'（逐工具扫描后合并）'}${d.failed&&d.failed.length?`，${esc(d.failed.join('、'))} 读不到`:''}。
+        ${todo.length?'清单只读：不点「纳入选中」不会动任何目录。':'这些目录里没有需要搬进仓库的东西。'}</div>
+      <div class="ghint" style="margin:10px 0 4px">新增 ${s.new||0} · 同名不同版 ${s.diff||0} · 内容相同 ${s.same||0} · 已纳管 ${s.managed||mgd.length}${s.blocked?` · 不可纳入 ${s.blocked}`:''}</div>
+      ${todo.length?`<div>${todo.map(intakeRow).join('')}</div>`
+        :`<div class="empty">所有工具目录都已经是仓库的投影：没有需要入库的 skill。</div>`}
+      ${mgd.length?`<button class="mgdtoggle${state.intakeManaged?' open':''}" data-act="intakemgd" aria-expanded="${state.intakeManaged?'true':'false'}">
+          <span class="cv"></span>已纳管 ${mgd.length} 条 · 工具目录里就是仓库的投影，不需要处理</button>
+        ${state.intakeManaged?`<div class="mgdlist">${mgd.map(intakeRow).join('')}</div>`:''}`:''}
+    </div>${foot}</div>`;
 }
 
 function viewImport(){
-  const scan=state.scan;
+  const pending=(state.intake&&state.intake.summary&&state.intake.summary.actionable)||0;
   return `<div class="phead"><div><h1>放入仓库</h1><div class="sub"><span>一份内容，所有工具共用</span></div></div></div>
   <div class="grid cols3">
     <div class="card flat" style="padding:18px"><div class="tt"><div class="nm">文件夹导入</div>
       <div class="ti">把一个现成的 skill 文件夹放进仓库</div></div>
-      <input class="sel" id="impPath" placeholder="D:/path/to/skill" style="width:100%;margin-top:12px;padding:8px">
-      <input class="sel" id="impAs" placeholder="名称（可选，留空用文件夹名）" style="width:100%;margin-top:8px;padding:8px">
+      <input class="ctrl" id="impPath" placeholder="D:/path/to/skill" style="width:100%;margin-top:12px;padding:8px">
+      <input class="ctrl" id="impAs" placeholder="名称（可选，留空用文件夹名）" style="width:100%;margin-top:8px;padding:8px">
       <div class="seg" style="margin-top:10px">
         <button class="${state.impMode!=='move'?'on':''}" data-act="impmode" data-mode="copy">复制</button>
         <button class="${state.impMode==='move'?'on':''}" data-act="impmode" data-mode="move">移动</button>
@@ -506,20 +651,22 @@ function viewImport(){
       <button class="btn pri sm" style="margin-top:10px" data-act="addfolder">预演放入</button></div>
     <div class="card flat" style="padding:18px"><div class="tt"><div class="nm">从 Git 克隆</div>
       <div class="ti">浅克隆到仓库，记录来源 commit 供上游比较</div></div>
-      <input class="sel" id="gitUrl" placeholder="https://… 或 D:/path/to/repo.git" style="width:100%;margin-top:12px;padding:8px">
-      <input class="sel" id="gitAs" placeholder="名称（可选）" style="width:100%;margin-top:8px;padding:8px">
-      <input class="sel" id="gitRef" placeholder="分支 / 标签（可选）" style="width:100%;margin-top:8px;padding:8px">
+      <input class="ctrl" id="gitUrl" placeholder="https://… 或 D:/path/to/repo.git" style="width:100%;margin-top:12px;padding:8px">
+      <input class="ctrl" id="gitAs" placeholder="名称（可选）" style="width:100%;margin-top:8px;padding:8px">
+      <input class="ctrl" id="gitRef" placeholder="分支 / 标签（可选）" style="width:100%;margin-top:8px;padding:8px">
       <button class="btn sm" style="margin-top:10px" data-act="addgit">预演克隆</button></div>
     <div class="card flat" style="padding:18px"><div class="tt"><div class="nm">手工新建</div>
       <div class="ti">生成一个带合法 frontmatter 的 SKILL.md</div></div>
-      <input class="sel" id="newName" placeholder="skill 名称" style="width:100%;margin-top:12px;padding:8px">
-      <input class="sel" id="newDesc" placeholder="一句话说明何时使用" style="width:100%;margin-top:8px;padding:8px">
+      <input class="ctrl" id="newName" placeholder="skill 名称" style="width:100%;margin-top:12px;padding:8px">
+      <input class="ctrl" id="newDesc" placeholder="一句话说明何时使用" style="width:100%;margin-top:8px;padding:8px">
       <button class="btn sm" style="margin-top:10px" data-act="newskill">新建</button></div>
   </div>
   <div class="h5" style="margin-top:20px">从工具目录收编</div>
   <div class="card flat" style="padding:18px">
-    <button class="btn sm" data-act="scan">扫描 ${esc((TOOLS.find(t=>t.status==='detected')||{}).name||'工具')} 技能目录</button>
-    ${scan?`<div style="margin-top:12px">${scan.items.length?`<div class="ghint" style="padding:0 0 6px">${scan.items.length} 项 · 仓库已有同名 ${scan.items.filter(i=>i.inRepo).length} 项 · 待决定 ${scan.items.filter(i=>!i.junction&&!state.skip.has(i.path)&&!(i.inRepo&&i.diff&&i.diff.same)).length} 项 · 差异按文件算（新增 / 删除 / 改动）</div>${scan.items.map(scanRow).join('')}`:`<div class="empty">这个目录里没有可收编的 skill</div>`}</div>`:`<div class="ghint" style="margin-top:8px">列出工具目录里的 skill：仓库已有同名的给逐文件差异，逐条决定并入或跳过。</div>`}
+    <div class="ti">下载来的 skill 通常直接落在某个工具的技能目录里，仓库还不知道它们。
+      刷新只读排查每个工具目录：列出未入库的条目、来自哪个工具、与仓库同名版差在哪些文件；
+      勾选后纳入＝移进仓库并在原目录就地建回链接（先预演，再备份/写检查点）。</div>
+    <button class="btn pri sm" style="margin-top:10px" data-act="intake">刷新排查${pending?` · ${pending} 项未入库`:''}</button>
   </div>`;
 }
 
@@ -771,7 +918,7 @@ async function viewDrawer(){
   let body='';
   if(state.tab==='over'){
     body=`<div class="kv"><span>名称</span><b>${esc(s.id)}</b></div>
-      <div class="kv"><span>说明</span><span>${esc(s.desc)}</span></div>
+      <div class="kv kvdesc"><span>说明</span><span>${esc(s.desc)}</span></div>
       <div class="kv"><span>分组</span><span>${esc(s.grp||UNGROUPED)}</span></div>
       <div class="kv"><span>来源</span><span>${esc(s.source||'')}${s.from?` · ${esc(s.from)}`:''}</span></div>
       <div class="kv"><span>加入</span><span>${esc(s.addedAt||'')}</span></div>
@@ -846,13 +993,13 @@ function viewToolModal(m){
       <div class="ti">填这个工具的 skill 目录即可。常用工具可以直接点下面的名字预填。</div>
       ${(state.catalog||[]).length?`<div class="chips" style="margin-top:10px">${state.catalog.map(c=>`<button class="tag qtag" data-filltool="${esc(c.id)}">${esc(c.name)}</button>`).join('')}</div>`:''}
       <div class="h5" style="margin-top:14px">工具 ID</div>
-      <input id="tID" class="sel" value="${esc(m.id||'')}" placeholder="cursor（小写英文，作为文件名）" autocomplete="off">
+      <input id="tID" class="ctrl" value="${esc(m.id||'')}" placeholder="cursor（小写英文，作为文件名）" autocomplete="off">
       <div class="h5" style="margin-top:12px">显示名称</div>
-      <input id="tName" class="sel" value="${esc(m.name||'')}" placeholder="Cursor" autocomplete="off">
+      <input id="tName" class="ctrl" value="${esc(m.name||'')}" placeholder="Cursor" autocomplete="off">
       <div class="h5" style="margin-top:12px">Skill 目录（每行一个，按顺序探测）</div>
-      <textarea id="tDirs" class="sel" placeholder="%USERPROFILE%/.cursor/skills">${esc((m.dirs||[]).join('\n'))}</textarea>
+      <textarea id="tDirs" class="ctrl" placeholder="%USERPROFILE%/.cursor/skills">${esc((m.dirs||[]).join('\n'))}</textarea>
       <div class="h5" style="margin-top:12px">入口文件名</div>
-      <input id="tMarker" class="sel" value="${esc(m.marker||'SKILL.md')}" placeholder="SKILL.md" autocomplete="off">
+      <input id="tMarker" class="ctrl" value="${esc(m.marker||'SKILL.md')}" placeholder="SKILL.md" autocomplete="off">
       <div class="ti" style="margin-top:10px">接入方式固定为目录链接（junction）：仓库持有唯一副本，工具目录里只放链接。</div>
       ${m.err?`<div class="ti" style="color:var(--danger);margin-top:10px">${esc(m.err)}</div>`:''}
     </div>
@@ -904,9 +1051,12 @@ function viewModal(){
   }
   if(state.plan){
     const p=state.plan;
+    // 弹层里不再画常驻滚动条，所以「一共几步」必须写在标题行：只看到前 6 步
+    // 就点确认，等于漏看后面的写入。
+    const ops=(p.result.data&&p.result.data.ops)||[];
     return `<div class="sheet"><div class="sh"><b>预演 · ${esc(p.summary)}</b><button data-act="cancelplan">×</button></div>
-      <div class="sb"><div class="ti" style="margin-bottom:10px">以下是 core 将要执行的每一步，确认后才写盘。</div>
-      ${(p.result.data?.ops||[]).map((o,i)=>`<div class="op"><span class="tag">${i+1}</span><div>
+      <div class="sb"><div class="ti" style="margin-bottom:10px">以下是 core 将要执行的每一步${ops.length?`，共 ${ops.length} 步`:''}，确认后才写盘。${ops.length>6?'列表可滚动查看全部。':''}</div>
+      ${ops.map(o=>`<div class="op"><div>
         <b>${esc(o.op)}</b><div class="mono" style="font-size:10px;word-break:break-all">${esc(o.path||'')}${o.target?` → ${esc(o.target)}`:''}</div>
         ${o.note?`<div class="ti">等价命令：${esc(o.note)}</div>`:''}</div></div>`).join('')||'<div class="empty">这条操作没有文件系统改动。</div>'}
       <div class="kv2" style="margin-top:14px"><span>检查点</span><span>${p.kind==='skill'?(p.argv.includes('--replace')?'替换会生成检查点，旧版留在备份区，可恢复':'不覆盖已有内容，不生成检查点'):'执行后自动生成，可恢复'}</span></div>
@@ -914,12 +1064,15 @@ function viewModal(){
       <div class="sf"><button class="btn" data-act="cancelplan">${state.progress?.done?'关闭':'取消'}</button>
         ${state.progress?.done?'':`<button class="btn pri" data-act="confirmplan">确认执行</button>`}</div></div>`;
   }
+  // 清单挂在预演之后、抽屉之前：纳入会先生成计划，用户从预演退回来时要看到
+  // 刷新后的清单（而不是一份已经过期的「未入库」）。
+  if(state.intakeOpen)return viewIntake();
   if(state.deck)return viewDeckSheet();
   const m=state.modal;if(!m)return '';
   if(m.kind==='repo')return `<div class="sheet"><div class="sh"><b>初始化仓库</b><button data-act="closemodal">×</button></div>
     <div class="sb"><div class="ti">仓库是 skill 的唯一副本，工具目录只放链接。已有内容不会被清空。</div>
       <div class="h5" style="margin-top:14px">仓库目录</div>
-      <input id="repoPath" class="sel" value="${esc(m.path||'D:/skills')}" autocomplete="off">
+      <input id="repoPath" class="ctrl" value="${esc(m.path||'D:/skills')}" autocomplete="off">
       ${m.err?`<div class="ti" style="color:var(--danger);margin-top:10px">${esc(m.err)}</div>`:''}</div>
     <div class="sf"><button class="btn" data-act="closemodal">取消</button>
       <button class="btn pri" data-act="doinitrepo">初始化</button></div></div>`;
@@ -1018,6 +1171,7 @@ async function confirmPlan(){
     :p.kind==='restore'?['checkpoint','apply','--plan',p.planId]
     :p.kind==='recover'?['recover','apply','--plan',p.planId]
     :p.kind==='batch'?['batch','apply','--plan',p.planId]
+    :p.kind==='intake'?['intake','apply','--plan',p.planId]
     :['skill','apply','--plan',p.planId];
   state.progress={step:0,total:0,phase:'',op:'',lines:[],done:false};
   render();paintProgress();
@@ -1026,9 +1180,11 @@ async function confirmPlan(){
     // A partially failed batch keeps its plan id: leave the preview open so
     // the user can retry the remaining items.
     if(j.data?.retryable){state.progress.done=true;state.progress.lines.push('部分成功：可再次确认执行剩余项');paintProgress();return;}
-    // 收编一动，扫描列表和差异就过期了：重扫一次，别让已经并进去的那行还挂着「并入」。
-    if(state.scan&&state.scanTool){
-      try{state.scan=(await api(['tool','scan','--tool',state.scanTool])).data;}catch(e){state.scan=null;}
+    // 收编一动，未入库清单和差异就过期了：重扫一次，别让已经并进去的那行还挂着「未入库」。
+    // 停留在清单上的人应该直接看到「已纳管」，而不是一份过期结论。
+    if(state.intake&&p.kind!=='bind'&&p.kind!=='unbind'){
+      state.intakeSel=new Set();
+      await intakeScan(true);
     }
     if(p.kind==='skill'&&j.data?.mode==='move'&&j.data?.skill){
       if(j.data.linked)toast(`已并入 ${j.data.skill}，并在工具目录就地接回`);
@@ -1300,34 +1456,59 @@ document.addEventListener('click',async e=>{
       const argv=['skill','add',p];if(move)argv.push('--move');if(as)argv.push('--as',as);
       await plan(argv,move?'收编（移动）文件夹':'复制文件夹进仓库','skill');break;
     }
-    case 'scan':{
-      try{
-        const t=primaryTool();
-        state.scan=(await api(['tool','scan','--tool',t])).data;
-        state.scanTool=t;state.skip=new Set();render();
-      }
-      catch(e){toast('扫描失败：'+e.message,true);}break;
+    case 'intake':{
+      state.intakeOpen=true;
+      await intakeScan(!state.intake);
+      render();break;
     }
-    case 'adopt':{
-      const argv=['skill','add',el.dataset.path,'--move','--as',el.dataset.name];
-      if(el.dataset.replace)argv.push('--replace');
-      await plan(argv,el.dataset.replace?`用工具版替换 ${el.dataset.name}`:`并入 ${el.dataset.name}`,'skill');break;
+    case 'intakerescan':{
+      await intakeScan(false);render();break;
     }
-    case 'skipscan':{
-      state.skip.add(el.dataset.path);render();break;
+    case 'intakepick':{
+      const p=el.dataset.path;
+      if(state.intakeSel.has(p))state.intakeSel.delete(p);else state.intakeSel.add(p);
+      render();break;
     }
-    case 'unskipscan':{
-      state.skip.delete(el.dataset.path);render();break;
+    case 'intakepickall':{
+      const rows=(state.intake&&state.intake.rows)||[];
+      if(state.intakeSel.size)state.intakeSel=new Set();
+      else rows.filter(r=>r.verdict==='new'||r.verdict==='diff'||r.verdict==='same')
+        .forEach(r=>state.intakeSel.add(r.path));
+      render();break;
+    }
+    case 'intakeadopt':{
+      const rows=((state.intake&&state.intake.rows)||[]).filter(r=>state.intakeSel.has(r.path));
+      if(!rows.length){toast('先勾选要纳入的 skill',true);break;}
+      const paths=rows.map(r=>r.path);
+      const argv=['intake','plan','--paths',paths.join(',')];
+      // 同名（不同版或内容相同）必须先让工具目录那份接管：--replace 会把旧版
+      // 整份移进备份区，这是「更新进去」唯一的可回退实现。
+      if(rows.some(r=>r.verdict!=='new'))argv.push('--replace');
+      await plan(argv,`纳入 ${paths.length} 个 skill`,'intake');break;
+    }
+    case 'intakemgd':{
+      state.intakeManaged=!state.intakeManaged;render();break;
+    }
+    case 'intakeclose':{
+      state.intakeOpen=false;render();break;
     }
   }
 });
 document.addEventListener('input',e=>{if(e.target.id==='q'){state.q=e.target.value;render();}});
-document.addEventListener('change',e=>{if(e.target.id==='sortSel'){state.sort=e.target.value;render();}});
+document.addEventListener('change',e=>{
+  if(e.target.id==='sortSel'){state.sort=e.target.value;render();return;}
+  if(e.target.id==='flagSel'){
+    let v=e.target.value;
+    if(v==='__grp')return;
+    // 选回「全部」时值会变成空串；空串仍是合法筛选（全部），不能用 falsy 判断跳过。
+    state.flag=v?v:null;state.grp=null;state.page='library';render();
+  }
+});
 document.addEventListener('keydown',e=>{
   if(e.key==='/'&&!['INPUT','TEXTAREA'].includes(document.activeElement.tagName)){
     e.preventDefault();$('#q')?.focus();
   }
-  if(e.key==='Escape'){state.modal=null;state.plan=null;state.sel=null;state.discover=null;state.deck=null;render();}
+  if(e.key==='Escape'){state.modal=null;state.plan=null;state.sel=null;state.discover=null;state.deck=null;state.intakeOpen=false;render();}
 });
 
 /* 拖拽归类 */
