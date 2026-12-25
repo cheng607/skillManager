@@ -202,9 +202,13 @@ jobs:
           command -v iconutil
           command -v hdiutil
 
-      # macos-14 是 arm64；build.sh 从 uname -m 取架构（arm64）。
-      - name: 构建 .app 与 dmg
-        run: bash ./build.sh dmg
+      # macos-15 是 arm64；build.sh 从 uname -m 取架构（arm64），再显式以
+      # MAC_ARCH=amd64 交叉构建 Intel 包，两个架构的 dmg 都进发行。
+      - name: 构建 arm64 与 amd64 的 .app / dmg
+        run: |
+          set -euo pipefail
+          bash ./build.sh dmg
+          MAC_ARCH=amd64 bash ./build.sh dmg
 
       # SKILLM_DESKTOP_SELFTEST=1 在 wails.Run 之前返回，不需要窗口服务器。
       # 状态目录用 LOCALAPPDATA 隔离到 runner.temp（代码只认这个变量）；空状态
@@ -223,16 +227,20 @@ jobs:
         run: |
           set -euo pipefail
           V=$(tr -d '[:space:]' < VERSION)
-          dmg=$(ls bin/SkillM-*-macos-*.dmg 2>/dev/null | head -1)
-          [ -n "$dmg" ] || { echo "找不到 dmg，bin/ 内容：" >&2; ls -R bin >&2; exit 1; }
-          size=$(stat -f%z "$dmg")
-          if [ "$size" -lt 1000000 ]; then
-            echo "dmg 只有 $size 字节，构建有问题" >&2
-            exit 1
-          fi
-          hdiutil verify "$dmg"
+          dmgs=$(ls bin/SkillM-*-macos-*.dmg 2>/dev/null || true)
+          [ -n "$dmgs" ] || { echo "找不到 dmg，bin/ 内容：" >&2; ls -R bin >&2; exit 1; }
+          for dmg in $dmgs; do
+            size=$(stat -f%z "$dmg")
+            if [ "$size" -lt 1000000 ]; then
+              echo "$dmg 只有 $size 字节，构建有问题" >&2
+              exit 1
+            fi
+            hdiutil verify "$dmg"
+          done
           mkdir -p dist
-          cp "$dmg" dist/
+          for dmg in $dmgs; do
+            cp "$dmg" dist/
+          done
           cd dist
           shasum -a 256 *.dmg > SHA256SUMS.txt
           cat SHA256SUMS.txt
@@ -300,8 +308,14 @@ jobs:
         run: |
           set -euo pipefail
           # --verify-tag：标签必须已经存在，避免 gh 悄悄在默认分支上新建一个。
-          gh release create "${{ github.ref_name }}" \
-            dist/*.exe dist/*.dmg dist/SHA256SUMS.txt \
-            --title "SkillM ${{ needs.windows.outputs.version }}" \
-            --notes-file body.md \
-            --verify-tag
+          if gh release view "${{ github.ref_name }}" >/dev/null 2>&1; then
+            # 重跑已发过的标签时只补齐/覆盖产物，不重复建 Release。
+            gh release upload "${{ github.ref_name }}" \
+              dist/*.exe dist/*.dmg dist/SHA256SUMS.txt --clobber
+          else
+            gh release create "${{ github.ref_name }}" \
+              dist/*.exe dist/*.dmg dist/SHA256SUMS.txt \
+              --title "SkillM ${{ needs.windows.outputs.version }}" \
+              --notes-file body.md \
+              --verify-tag
+          fi
