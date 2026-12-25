@@ -62,7 +62,7 @@ jobs:
 
   macos:
     name: macOS 测试 / 构建 / 冒烟
-    runs-on: macos-14
+    runs-on: macos-15
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -77,7 +77,7 @@ jobs:
       - name: go test
         run: go test ./...
 
-      # 桌面应用要 CGO + WebKit；macos-14 自带 Xcode 命令行工具，这里确认
+      # 桌面应用要 CGO + WebKit；macos-15 自带 Xcode 命令行工具，这里确认
       # 可用性，缺了就早失败而不是等 go build 报一长串 framework 错误。
       - name: 确认 macOS 构建工具
         run: |
@@ -86,7 +86,7 @@ jobs:
           command -v iconutil
           command -v hdiutil
 
-      # macos-14 是 arm64。build.sh 从 uname -m 取架构，不传 MAC_ARCH 即 arm64。
+      # macos-15 是 arm64。build.sh 从 uname -m 取架构，不传 MAC_ARCH 即 arm64。
       - name: 构建 .app 与 dmg
         run: bash ./build.sh dmg
 

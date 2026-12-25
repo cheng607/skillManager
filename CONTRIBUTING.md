@@ -34,7 +34,7 @@ bash tools/e2e/e2e-contract.sh   # CLI 契约，194 项（Windows）
 bash tools/e2e/e2e-fixes.sh      # 修复回归，12 项（Windows）
 ```
 
-两套 e2e 脚本依赖 `cygpath`、`.exe` 与 Windows `LOCALAPPDATA`，只在 Windows 上跑。它们各自构建被测二进制到临时目录、使用独立的 `LOCALAPPDATA`，不会碰你本机的配置与仓库。macOS 的对应门禁是 `tools/mac/gate.sh`（里面有 Go 就先 `go test ./internal/...`，没有就退到预编译二进制）。CI 在 windows-latest 与 macos-14 上各有一个 job。
+两套 e2e 脚本依赖 `cygpath`、`.exe` 与 Windows `LOCALAPPDATA`，只在 Windows 上跑。它们各自构建被测二进制到临时目录、使用独立的 `LOCALAPPDATA`，不会碰你本机的配置与仓库。macOS 的对应门禁是 `tools/mac/gate.sh`（里面有 Go 就先 `go test ./internal/...`，没有就退到预编译二进制）。CI 在 windows-latest 与 macos-15 上各有一个 job。
 
 ## 加一个命令
 

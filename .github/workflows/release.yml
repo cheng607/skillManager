@@ -168,7 +168,7 @@ jobs:
 
   macos:
     name: 构建 macOS 产物
-    runs-on: macos-14
+    runs-on: macos-15
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4

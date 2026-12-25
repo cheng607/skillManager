@@ -351,7 +351,7 @@ skillManager/
 - `skillm effective` 在真实的 WorkBuddy 目录上跑通：目录里一条指向别处的链接被判定为外部条目而非「生效」，未初始化仓库时仍返回完整视图与说明。
 - `skillm matrix` 与本机真实目录联调通过：十一列里三列探测到——Codex（3 个 skill）、Pi（1 个）、WorkBuddy（1 个链接）；另外八列未安装但仍占列，看着是空，本身就是结论。扫描未越权写入任何工具目录。
 - 适配器 schema 的七个新字段各有拒绝测试（`projectDirs` 越界、`maxDepth` 越限、未知作用域、`disable.mode=config` 缺目标、`verified.tool` 不是日期）；`matrix` 有三条单测（生效/未接入/停用三种格）。
-- `go vet`、`gofmt`、`go test ./...` 全绿；端到端契约 194/194，修复回归 12/12（Windows）。CI（`.github/workflows/ci.yml`）在 windows-latest 与 macos-14 上各有一个 job，随每次推送执行。
+- `go vet`、`gofmt`、`go test ./...` 全绿；端到端契约 194/194，修复回归 12/12（Windows）。CI（`.github/workflows/ci.yml`）在 windows-latest 与 macos-15 上各有一个 job，随每次推送执行。
 - macOS 门禁（2026-12-21）：`bash tools/mac/gate.sh` 22 PASS / 0 FAIL，覆盖 symlink 投影、回读、拒绝真目录、别名折叠、`DirKey`、状态目录、写锁互斥与 SIGKILL 后恢复。
 - OpenCode 投影闭环（2026-12-21）：隔离仓库经 `repo init` → `skill new` → `bind plan/apply` → `verify` 建出目录 symlink；`opencode debug skill` 读到仓库正文，真实会话 `ses_d67451cc5ffeDlazmvr10ibzoB` 里出现 `tool=skill` 调用并回复预设口令——M0′ 手工判决项通过。
 - 桌面打包与冒烟（2026-12-21）：`./build.sh dmg` 在本机构建出 `.app` 与 dmg，`hdiutil verify` 通过；隔离 `LOCALAPPDATA` 下 `SKILLM_DESKTOP_SELFTEST=1` 返回预期 JSON。
